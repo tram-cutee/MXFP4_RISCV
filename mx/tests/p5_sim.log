@@ -1,0 +1,15 @@
+QUANT_MX_CYCLES 7354
+QUANT_SW_CYCLES 112260
+DOT_MX_CYCLES 875
+DOT_SWOPT_CYCLES 147943
+DOT_SWNAIVE_CYCLES 992817
+DOT_MX 0x487c6fe2
+DOT_SWOPT 0x487c6fe2
+DOT_SWNAIVE 0x487c6fdc
+DOT_EXPECTED 0x487c6fe2
+FAILS 0
+PASS
+[SIM] ma thoat = 0 (0 = dung), 1284094 chu ky, StallF 10856 (scaleStall 0, lwStall 10856), flush 177739
+[SIM] illegal_seen = 0 (ky vong 0), so lenh illegal den tang E = 0
+PASS
+/home/claude/work/repo/mx/sim/../../mx/tb/tb_mx_cpu.sv:82: $finish called at 25681990000 (1ps)

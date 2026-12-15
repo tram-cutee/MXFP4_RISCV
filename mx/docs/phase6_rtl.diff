@@ -1,0 +1,257 @@
+--- /home/claude/scratch/phase5_rtl/Control_Unit.sv	2026-12-15 10:24:39.721111814 +0700
++++ Control_Unit.sv	2026-12-15 10:24:39.747156896 +0700
+@@ -12,11 +12,13 @@
+     output logic [3:0]  ALUControlE,
+     // MXFP4
+     output logic MXValidE, UsesRdSrcD, ScaleReadAD, ScaleReadBD, ScaleWriteE, ScaleWriteM, ScaleWriteW,
++    output logic RegWriteD,                              // MXFP4: lenh khong phai MX ghi GPR (de phat hien xung dot cong ghi va WAW)
++    output logic MXWriteE, MXWriteM, MXWriteX1, MXWriteX2, MXWriteX3,   // MXFP4: lenh MX ghi GPR dang o tang E/M/X1/X2/X3
+     output logic ScaleStoreM, ScaleLoadW,     // mx.sts o tang M, mx.lds o tang W
+     output logic [2:0] ScaleIdxAD, ScaleIdxBD, ScaleIdxE, ScaleIdxM, ScaleIdxW
+ );
+ 
+-    logic RegWriteD, RegWriteE, JumpD, JumpE, BranchD, BranchE, ALUSrcAD, MemWriteD, MemWriteE;
++    logic RegWriteE, JumpD, JumpE, BranchD, BranchE, ALUSrcAD, MemWriteD, MemWriteE;
+     logic SignOp, ZeroOp, BranchOp;        
+     wire [1:0] ALUOpD, ResultSrcD, ALUSrcBD;
+     reg [1:0] ResultSrcM;
+@@ -61,8 +63,11 @@
+     assign ScaleIdxBD    = funct7[5:3];
+     // chi so scale di theo pipeline: sscale/sset = ghi; mx.lds = ghi; mx.sts = chi so doc o tang M
+     assign ScaleIdxD     = C1Lds ? Rdfield[2:0] : C1Sts ? Rs2field[2:0] : funct7[2:0];
++    // MXFP4 (kien truc B): lenh MX ghi GPR KHONG di qua thanh ghi M->W chinh (RegWrite = 0 o pipeline chinh).
++    // Ket qua di qua kenh rieng X1, X2, X3 roi vao tang W. rd = x0 khong tao tag (khong ghi, khong gay hazard).
+     //                     RegWrite ImmSrc ALUSrcA ALUSrcB MemWrite ResultSrc Branch ALUOp Jump
+-    assign MXCtrlD       = (MXLegalD & MXWritesGprD) ? 14'b1_000_0_00_0_11_0_00_0 : 14'b0_000_0_00_0_00_0_00_0;
++    assign MXCtrlD       = 14'b0_000_0_00_0_00_0_00_0;
++    wire   MXWriteD      = MXLegalD & MXWritesGprD & (Rdfield != 5'b0);
+ 
+     always_comb begin
+        case (Op)
+@@ -159,8 +164,10 @@
+             RegWriteW  <= 1'b0;
+             ResultSrcW <= 2'b00;
+         end else begin
+-            RegWriteW  <= RegWriteM;
+-            ResultSrcW <= ResultSrcM;
++            // MXFP4: ket qua MX vao W tu kenh rieng (ResultSrcW = 11 chon MXResultW). Quy tac xung dot dam bao khong co
++            // lenh that su ghi GPR o M cung chu ky (lenh o M co the la lenh ghi x0, bi bo di).
++            RegWriteW  <= RegWriteM | MXWriteX3;
++            ResultSrcW <= MXWriteX3 ? 2'b11 : ResultSrcM;
+         end
+     end
+ 
+@@ -182,12 +189,20 @@
+     reg IllegalE, ScaleStoreE, ScaleLoadE, ScaleLoadM;
+     always_ff @(posedge clk or negedge rst_n) begin
+         if (!rst_n) begin
+-            MXValidE <= 1'b0; ScaleWriteE <= 1'b0; ScaleIdxE <= 3'b0; IllegalE <= 1'b0; ScaleStoreE <= 1'b0; ScaleLoadE <= 1'b0;
++            MXValidE <= 1'b0; ScaleWriteE <= 1'b0; ScaleIdxE <= 3'b0; IllegalE <= 1'b0; ScaleStoreE <= 1'b0; ScaleLoadE <= 1'b0; MXWriteE <= 1'b0;
+         end else if (FlushE) begin
+-            MXValidE <= 1'b0; ScaleWriteE <= 1'b0; ScaleIdxE <= 3'b0; IllegalE <= 1'b0; ScaleStoreE <= 1'b0; ScaleLoadE <= 1'b0;
++            MXValidE <= 1'b0; ScaleWriteE <= 1'b0; ScaleIdxE <= 3'b0; IllegalE <= 1'b0; ScaleStoreE <= 1'b0; ScaleLoadE <= 1'b0; MXWriteE <= 1'b0;
+         end else begin
+             MXValidE <= MXLegalD; ScaleWriteE <= ScaleWriteD; ScaleIdxE <= ScaleIdxD; IllegalE <= IllegalD;
+-            ScaleStoreE <= C1Sts; ScaleLoadE <= C1Lds;
++            ScaleStoreE <= C1Sts; ScaleLoadE <= C1Lds; MXWriteE <= MXWriteD;
++        end
++    end
++    // MXFP4: cac tang sau cua khoi MX khong bao gio stall hay flush; lenh MX da vao E se di het M, X1, X2, X3 roi toi W.
++    always_ff @(posedge clk or negedge rst_n) begin
++        if (!rst_n) begin
++            MXWriteM <= 1'b0; MXWriteX1 <= 1'b0; MXWriteX2 <= 1'b0; MXWriteX3 <= 1'b0;
++        end else begin
++            MXWriteM <= MXWriteE; MXWriteX1 <= MXWriteM; MXWriteX2 <= MXWriteX1; MXWriteX3 <= MXWriteX2;
+         end
+     end
+     always_ff @(posedge clk or negedge rst_n) begin
+--- /home/claude/scratch/phase5_rtl/Datapath.sv	2026-12-15 10:24:39.721179836 +0700
++++ Datapath.sv	2026-12-15 10:24:39.747828963 +0700
+@@ -13,6 +13,8 @@
+     output logic ZeroE, SignE, LtE, LtuE,
+     output logic [3:0] ByteEnM,
+     output logic [4:0] Rs1D, Rs2D, Rs1E, Rs2E, RdD, RdM, RdE, RdW,
++    output logic [4:0] RdX1, RdX2,                   // MXFP4: rd cua lenh MX o X1, X2 (cho scoreboard)
++    input  logic MXWriteX3,                          // MXFP4: lenh MX ghi GPR dang o X3, vao W o chu ky ke
+     output logic [31:0] PCF, instrD, ALUResultM, WriteDataM
+ );
+ 
+@@ -36,8 +38,9 @@
+ 	reg  [31:0] RD3E;
+ 	reg  [6:0]  funct7E;
+ 	wire [31:0] SrcCE;
+-	wire [31:0] MXResultM;
++	wire [31:0] MXResultX3;
+ 	reg  [31:0] MXResultW;
++	reg  [4:0]  RdX3;
+ 	wire [2:0]  scale_ridx_a, scale_ridx_b, mx_scale_widx;
+ 	wire [7:0]  scale_a, scale_b, mx_scale_wdata;
+ 	wire        mx_scale_we;
+@@ -232,15 +235,15 @@
+         endcase
+     end
+ 
+-    // MXFP4: khoi MX. Stage 1 o tang E (rs1, rs2, acc sau forwarding), stage 2 o tang M (doc scale, ket qua to hop).
+-    // Thanh ghi E->M nam ben trong khoi; thanh ghi M->W (MXResultW, ScaleDataW) nam o day.
++    // MXFP4 (kien truc B): khoi MX 5 tang. E nhan rs1, rs2, acc sau forwarding; M doc scale; X1, X2, X3 tinh tiep;
++    // result to hop o cuoi X3. Thanh ghi tang nam ben trong khoi; kenh ghi MX vao W (MXResultW) va ScaleDataW nam o day.
+     mxfp4_unit mx_unit (
+         .clk(clk), .rst_n(rst_n),
+         .valid(MXValidE), .funct3(funct3E), .funct7(funct7E),
+         .rs1(SrcAE), .rs2(WriteDataE), .acc(SrcCE),
+         .scale_a(scale_a), .scale_b(scale_b),
+         .scale_ridx_a(scale_ridx_a), .scale_ridx_b(scale_ridx_b),
+-        .result(MXResultM),
++        .result(MXResultX3),
+         .scale_we(mx_scale_we), .scale_widx(mx_scale_widx), .scale_wdata(mx_scale_wdata)
+     );
+ 
+@@ -258,11 +261,24 @@
+             MXResultW <= 0;
+             ScaleDataW <= 0;
+         end else begin
+-            MXResultW <= MXResultM;
++            MXResultW <= MXResultX3;
+             ScaleDataW <= mx_scale_wdata;
+         end
+     end
+ 
++    // MXFP4: rd di cung lenh MX qua X1, X2, X3 (RdM la rd o tang M)
++    always @(posedge clk or negedge rst_n) begin
++        if(!rst_n) begin
++            RdX1 <= 0;
++            RdX2 <= 0;
++            RdX3 <= 0;
++        end else begin
++            RdX1 <= RdM;
++            RdX2 <= RdX1;
++            RdX3 <= RdX2;
++        end
++    end
++
+     //IE_IW
+     always @(posedge clk or negedge rst_n) begin
+         if(!rst_n) begin
+@@ -273,7 +289,7 @@
+         end else begin
+             ALUResultW <= ALUResultM;
+             ReadDataW <= LoadDataM;
+-            RdW <= RdM;
++            RdW <= MXWriteX3 ? RdX3 : RdM;        // MXFP4: ket qua MX vao W tu kenh rieng
+             PCPlusW <= PCPlusM;
+         end
+     end
+--- /home/claude/scratch/phase5_rtl/Hazard_Unit.sv	2026-12-15 10:24:39.721256432 +0700
++++ Hazard_Unit.sv	2026-12-15 10:33:30.629949426 +0700
+@@ -6,13 +6,16 @@
+     // MXFP4
+     input [4:0] RdD,
+     input UsesRdSrcD,
++    input RegWriteD,                                  // lenh o D (khong phai MX) ghi GPR
++    input MXWriteE, MXWriteM, MXWriteX1, MXWriteX2,   // lenh MX ghi GPR o E/M/X1/X2 (rd != x0)
++    input [4:0] RdX1, RdX2,
+     input ScaleReadAD, ScaleReadBD, ScaleWriteE, ScaleWriteM, ScaleWriteW,
+     input [2:0] ScaleIdxAD, ScaleIdxBD, ScaleIdxE, ScaleIdxM, ScaleIdxW,
+     output reg [1:0] ForwardAE, ForwardBE, ForwardCE,
+     output StallD, StallF, FlushD, FlushE
+ ); 
+ 
+-    wire lwStall, scaleStall;
++    wire lwStall, scaleStall, mxStall;
+ 
+     always @(Rs1E, Rs2E, RdM, RdW, RegWriteM, RegWriteW) begin
+         ForwardAE = 2'b00;
+@@ -40,7 +43,7 @@
+         else if ((RdE == RdW) & RegWriteW & (RdE != 0)) ForwardCE = 2'b01;
+     end
+ 
+-    // MXFP4: lenh o E co ResultSrcE[0] = 1 (load hoac ket qua MX) chua co du lieu o dau M, nen them dieu kien rd lam nguon
++    // MXFP4: lenh o E co ResultSrcE[0] = 1 (load) chua co du lieu o dau M, nen them dieu kien rd lam nguon (acc cua MX)
+     assign lwStall = (ResultSrcE[0] == 1) & ((RdE == Rs1D) | (RdE == Rs2D) | (UsesRdSrcD & (RdE == RdD) & (RdE != 0)));
+ 
+     // MXFP4: scoreboard scale, stall khi lenh o D doc thanh ghi scale (cung chi so) ma lenh ghi o E/M/W chua xong.
+@@ -50,10 +53,25 @@
+     wire hitW = ScaleWriteW & ((ScaleIdxW == ScaleIdxAD) | (ScaleReadBD & (ScaleIdxW == ScaleIdxBD)));
+     assign scaleStall = ScaleReadAD & (hitE | hitM | hitW) & ~PCSrcE;
+ 
+-    assign StallF = lwStall | scaleStall;
+-    assign StallD = lwStall | scaleStall;
++    // MXFP4 (kien truc B): scoreboard dich GPR cua lenh MX. Moi tag chi hop le khi lenh MX ghi GPR va rd != x0.
++    //  RAW: lenh o D doc rs1, rs2 hoac rd (acc) trung dich cua lenh MX o E/M/X1/X2. O X3 thi forward tu W, khong stall.
++    //  WAW: lenh o D (khong phai MX) ghi cung GPR voi lenh MX o E/M/X1 (neu khong, MX ghi de gia tri cu len ket qua moi); X1 do wbConflict lo.
++    //  Xung dot cong ghi: lenh o D (khong phai MX) ghi GPR se toi W cung chu ky voi MX dang o X1, nen bi giu 1 chu ky.
++    //  ~PCSrcE: giong scaleStall, stall khong duoc thang flush cua branch.
++    wire useRdD = UsesRdSrcD;
++    wire rawE  = MXWriteE  & ((RdE  == Rs1D) | (RdE  == Rs2D) | (useRdD & (RdE  == RdD)));
++    wire rawM  = MXWriteM  & ((RdM  == Rs1D) | (RdM  == Rs2D) | (useRdD & (RdM  == RdD)));
++    wire rawX1 = MXWriteX1 & ((RdX1 == Rs1D) | (RdX1 == Rs2D) | (useRdD & (RdX1 == RdD)));
++    wire rawX2 = MXWriteX2 & ((RdX2 == Rs1D) | (RdX2 == Rs2D) | (useRdD & (RdX2 == RdD)));
++    // WAW tang X1 da nam trong wbConflict (moi lenh ghi GPR o D bi giu 1 chu ky khi MX o X1), nen wawD chi can E va M.
++    wire wawD  = RegWriteD & ((MXWriteE & (RdE == RdD)) | (MXWriteM & (RdM == RdD)));
++    wire wbConflict = RegWriteD & (RdD != 5'b0) & MXWriteX1;
++    assign mxStall = (rawE | rawM | rawX1 | rawX2 | wawD | wbConflict) & ~PCSrcE;
+ 
+-    assign FlushE = lwStall | scaleStall | PCSrcE; //PCJalSrcE;
++    assign StallF = lwStall | scaleStall | mxStall;
++    assign StallD = lwStall | scaleStall | mxStall;
++
++    assign FlushE = lwStall | scaleStall | mxStall | PCSrcE; //PCJalSrcE;
+     assign FlushD = PCSrcE; //PCJalSrcE;
+ 
+ endmodule
+\ No newline at end of file
+--- /home/claude/scratch/phase5_rtl/riscv_32i.sv	2026-12-15 10:24:39.721298130 +0700
++++ riscv_32i.sv	2026-12-15 10:24:39.748067603 +0700
+@@ -17,6 +17,8 @@
+     wire [1:0] ForwardCE;
+     wire MXValidE, UsesRdSrcD, ScaleReadAD, ScaleReadBD, ScaleWriteE, ScaleWriteM, ScaleWriteW;
+     wire ScaleStoreM, ScaleLoadW;
++    wire RegWriteD, MXWriteE, MXWriteM, MXWriteX1, MXWriteX2, MXWriteX3;
++    wire [4:0] RdX1, RdX2;
+     wire [2:0] ScaleIdxAD, ScaleIdxBD, ScaleIdxE, ScaleIdxM, ScaleIdxW;
+ 
+     Control_Unit control_unit (
+@@ -57,7 +59,13 @@
+         .ScaleIdxM(ScaleIdxM),
+         .ScaleIdxW(ScaleIdxW),
+         .ScaleStoreM(ScaleStoreM),
+-        .ScaleLoadW(ScaleLoadW)
++        .ScaleLoadW(ScaleLoadW),
++        .RegWriteD(RegWriteD),
++        .MXWriteE(MXWriteE),
++        .MXWriteM(MXWriteM),
++        .MXWriteX1(MXWriteX1),
++        .MXWriteX2(MXWriteX2),
++        .MXWriteX3(MXWriteX3)
+     );
+ 
+     Hazard_Unit hazard_unit (
+@@ -90,7 +98,14 @@
+         .ScaleIdxE(ScaleIdxE),
+         .ScaleIdxM(ScaleIdxM),
+         .ScaleIdxW(ScaleIdxW),
+-        .ForwardCE(ForwardCE)
++        .ForwardCE(ForwardCE),
++        .RegWriteD(RegWriteD),
++        .MXWriteE(MXWriteE),
++        .MXWriteM(MXWriteM),
++        .MXWriteX1(MXWriteX1),
++        .MXWriteX2(MXWriteX2),
++        .RdX1(RdX1),
++        .RdX2(RdX2)
+     );
+ 
+     Datapath datapath (
+@@ -135,7 +150,10 @@
+         .ScaleIdxM(ScaleIdxM),
+         .ScaleIdxW(ScaleIdxW),
+         .ScaleStoreM(ScaleStoreM),
+-        .ScaleLoadW(ScaleLoadW)
++        .ScaleLoadW(ScaleLoadW),
++        .RdX1(RdX1),
++        .RdX2(RdX2),
++        .MXWriteX3(MXWriteX3)
+     );
+ 
+ endmodule
+\ No newline at end of file

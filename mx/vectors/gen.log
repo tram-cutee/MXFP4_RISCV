@@ -1,0 +1,8 @@
+seed = 20261214
+python = 3.13.18
+
+dot.hex      vectors =   6878  stride = 5  words = 34391
+cvt_mx.hex   vectors =   3077  stride = 5  words = 15386
+cvt_f32.hex  vectors =   5760  stride = 3  words = 17281
+amax.hex     vectors =   1361  stride = 4  words = 5445
+sscale.hex   vectors =    256  stride = 2  words = 513

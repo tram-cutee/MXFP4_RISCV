@@ -1,0 +1,410 @@
+--- a/Control_Unit.sv
++++ b/Control_Unit.sv
+@@ -2,12 +2,16 @@
+     input clk, rst_n,
+     input logic [6:0]  Op,
+     input logic [2:0]  funct3,
++    input logic [6:0]  funct7,        // MXFP4: giai ma custom-0
+     input logic funct7b5, ZeroE, SignE, LtE, LtuE, FlushE,
+     output logic RegWriteM, RegWriteW, MemWriteM, ALUSrcAE,PCJalSrcE,
+     output logic [1:0]  ResultSrcW, ALUSrcBE, ResultSrcE,
+     output logic PCSrcE,             
+     output logic [2:0]  ImmSrcD,
+-    output logic [3:0]  ALUControlE
++    output logic [3:0]  ALUControlE,
++    // MXFP4
++    output logic MXValidE, UsesRdSrcD, ScaleReadAD, ScaleReadBD, ScaleWriteE, ScaleWriteM, ScaleWriteW,
++    output logic [2:0] ScaleIdxAD, ScaleIdxBD, ScaleIdxE, ScaleIdxM, ScaleIdxW
+ );
+ 
+     logic RegWriteD, RegWriteE, JumpD, JumpE, BranchD, BranchE, ALUSrcAD, MemWriteD, MemWriteE;
+@@ -20,6 +24,38 @@
+     reg [13:0] control_signal;
+     assign {RegWriteD, ImmSrcD, ALUSrcAD, ALUSrcBD, MemWriteD, ResultSrcD, BranchD, ALUOpD, JumpD} = control_signal;
+ 
++    // ===== MXFP4: giai ma custom-0 (opcode 0x0B). Bit du tru khac 0 hoac funct3 = 111 -> illegal (khong tac dung kien truc).
++    logic MXLegalD, IllegalD, MXWritesGprD, UsesRdSrcRaw, ScaleReadARaw, ScaleReadBRaw, ScaleWriteRaw;
++    logic [2:0] ScaleIdxD, ScaleIdxARaw;
++    logic [13:0] MXCtrlD;
++    always_comb begin
++        MXLegalD = 1'b0; MXWritesGprD = 1'b0; UsesRdSrcRaw = 1'b0;
++        ScaleReadARaw = 1'b0; ScaleReadBRaw = 1'b0; ScaleWriteRaw = 1'b0;
++        ScaleIdxARaw = funct7[2:0];
++        if (Op == 7'b0001011) begin
++            case (funct3)
++                3'b000: begin MXLegalD = ~funct7[6];           MXWritesGprD = 1'b1; UsesRdSrcRaw = 1'b1; ScaleReadARaw = 1'b1; ScaleReadBRaw = 1'b1; end   // mx.dot
++                3'b001: begin MXLegalD = (funct7[6:5] == 2'b0); MXWritesGprD = 1'b1; UsesRdSrcRaw = 1'b1; ScaleReadARaw = 1'b1; ScaleIdxARaw = funct7[4:2]; end // mx.cvt.mx
++                3'b010: begin MXLegalD = ~funct7[6];           MXWritesGprD = 1'b1; ScaleReadARaw = 1'b1; ScaleIdxARaw = funct7[5:3]; end                 // mx.cvt.f32
++                3'b011: begin MXLegalD = (funct7 == 7'b0);     MXWritesGprD = 1'b1; UsesRdSrcRaw = 1'b1; end                                              // mx.amax
++                3'b100: begin MXLegalD = (funct7[6:3] == 4'b0); ScaleWriteRaw = 1'b1; end                                                                 // mx.sscale
++                3'b101: begin MXLegalD = (funct7[6:3] == 4'b0); MXWritesGprD = 1'b1; ScaleReadARaw = 1'b1; end                                            // mx.sget
++                3'b110: begin MXLegalD = (funct7[6:3] == 4'b0); ScaleWriteRaw = 1'b1; end                                                                 // mx.sset
++                default: MXLegalD = 1'b0;
++            endcase
++        end
++    end
++    assign IllegalD      = (Op == 7'b0001011) & ~MXLegalD;
++    assign UsesRdSrcD    = UsesRdSrcRaw   & MXLegalD;
++    assign ScaleReadAD   = ScaleReadARaw  & MXLegalD;
++    assign ScaleReadBD   = ScaleReadBRaw  & MXLegalD;
++    wire   ScaleWriteD   = ScaleWriteRaw  & MXLegalD;
++    assign ScaleIdxAD    = ScaleIdxARaw;
++    assign ScaleIdxBD    = funct7[5:3];
++    assign ScaleIdxD     = funct7[2:0];
++    //                     RegWrite ImmSrc ALUSrcA ALUSrcB MemWrite ResultSrc Branch ALUOp Jump
++    assign MXCtrlD       = (MXLegalD & MXWritesGprD) ? 14'b1_000_0_00_0_11_0_00_0 : 14'b0_000_0_00_0_00_0_00_0;
++
+     always_comb begin
+        case (Op)
+             7'b0000011: control_signal = 14'b1_000_0_01_0_01_0_00_0; // lw
+@@ -31,6 +67,7 @@
+             7'b0010111: control_signal = 14'b1_100_1_10_0_00_0_00_0; // auipc
+             7'b0110111: control_signal = 14'b1_100_1_01_0_00_0_00_0; // lui
+             7'b1100111: control_signal = 14'b1_000_0_01_0_10_0_00_1; // jalr
++            7'b0001011: control_signal = MXCtrlD;                     // MXFP4 custom-0
+             default   : control_signal = 14'b0_000_0_00_0_00_0_00_0; // safe
+         endcase
+     end
+@@ -128,4 +165,31 @@
+ 		endcase
+ 	end
+ 	assign PCSrcE = (BranchE & BranchOp) | JumpE;
++
++    // ===== MXFP4: thanh ghi pipeline cua tin hieu MX (tang E bi flush cung dieu kien voi tin hieu goc)
++    reg IllegalE;
++    always_ff @(posedge clk or negedge rst_n) begin
++        if (!rst_n) begin
++            MXValidE <= 1'b0; ScaleWriteE <= 1'b0; ScaleIdxE <= 3'b0; IllegalE <= 1'b0;
++        end else if (FlushE) begin
++            MXValidE <= 1'b0; ScaleWriteE <= 1'b0; ScaleIdxE <= 3'b0; IllegalE <= 1'b0;
++        end else begin
++            MXValidE <= MXLegalD; ScaleWriteE <= ScaleWriteD; ScaleIdxE <= ScaleIdxD; IllegalE <= IllegalD;
++        end
++    end
++    always_ff @(posedge clk or negedge rst_n) begin
++        if (!rst_n) begin
++            ScaleWriteM <= 1'b0; ScaleIdxM <= 3'b0; ScaleWriteW <= 1'b0; ScaleIdxW <= 3'b0;
++        end else begin
++            ScaleWriteM <= ScaleWriteE; ScaleIdxM <= ScaleIdxE; ScaleWriteW <= ScaleWriteM; ScaleIdxW <= ScaleIdxM;
++        end
++    end
++
++    // Co sticky: bat khi lenh illegal (opcode 0x0B) den tang E (lenh o E khong bi squash). Khong halt, khong trap.
++    // Testbench doc bang tham chieu phan cap dut.rv.control_unit.illegal_seen.
++    reg illegal_seen;
++    always_ff @(posedge clk or negedge rst_n) begin
++        if (!rst_n)        illegal_seen <= 1'b0;
++        else if (IllegalE) illegal_seen <= 1'b1;
++    end
+ endmodule
+\ No newline at end of file
+--- a/Datapath.sv
++++ b/Datapath.sv
+@@ -3,12 +3,15 @@
+     input logic RegWriteW, PCSrcE, ALUSrcAE,
+     input logic StallD, StallF, FlushD, FlushE,PCJalSrcE,
+     input logic [1:0] ResultSrcW, ALUSrcBE, ForwardAE, ForwardBE,
++    input logic [1:0] ForwardCE,                    // MXFP4
++    input logic MXValidE, ScaleWriteW,               // MXFP4
++    input logic [2:0] ScaleIdxW,                     // MXFP4
+     input logic [2:0] ImmSrcD, 
+     input logic [3:0] ALUControlE,
+     input logic [31:0] ReadDataM, instrF,
+     output logic ZeroE, SignE, LtE, LtuE,
+     output logic [3:0] ByteEnM,
+-    output logic [4:0] Rs1D, Rs2D, Rs1E, Rs2E, RdM, RdE, RdW,
++    output logic [4:0] Rs1D, Rs2D, Rs1E, Rs2E, RdD, RdM, RdE, RdW,
+     output logic [31:0] PCF, instrD, ALUResultM, WriteDataM
+ );
+ 
+@@ -17,7 +20,7 @@
+ 	reg [31:0] PCPlusD, PCPlusE, PCPlusM, PCPlusW;
+ 	reg [31:0] ImmExtD, ImmExtE;
+ 	reg [31:0] RD1D, RD2D, RD1E, RD2E;
+-	reg [4:0]  RdD;
++	// MXFP4: RdD da chuyen thanh cong ra (Hazard_Unit dung de phat hien rd la toan hang nguon)
+ 	reg [2:0]  funct3E, funct3M;      // funct3 di theo lenh (dung cho load/store byte, half)
+ 	reg [31:0] WriteDataRawM;
+ 	reg [31:0] LoadDataM;
+@@ -27,6 +30,18 @@
+ 	wire [31:0] SrcAE, SrcBEALU, SrcAEALU;
+ 	wire [31:0] ALUResultE;
+ 
++	// MXFP4
++	wire [31:0] RD3D;
++	reg  [31:0] RD3E;
++	reg  [6:0]  funct7E;
++	wire [31:0] SrcCE;
++	wire [31:0] MXResultM;
++	reg  [31:0] MXResultW;
++	wire [2:0]  scale_ridx_a, scale_ridx_b, mx_scale_widx;
++	wire [7:0]  scale_a, scale_b, mx_scale_wdata;
++	wire        mx_scale_we;
++	reg  [7:0]  ScaleDataW;
++
+     //Fetch
+     assign BranJumpTarget = (PCJalSrcE) ? {ALUResultE[31:1], 1'b0} : PCTargetE;   // jalr: xoa bit 0
+     assign PCNextF = (PCSrcE) ? BranJumpTarget : PCPlusF;
+@@ -71,7 +86,9 @@
+         .we3(RegWriteW),
+         .wd3(ResultW),
+         .rd1(RD1D),
+-        .rd2(RD2D)
++        .rd2(RD2D),
++        .a4(RdD),              // MXFP4
++        .rd4(RD3D)
+     );
+ 
+     assign RdD = instrD[11:7];
+@@ -122,6 +139,24 @@
+         end
+     end
+ 
++    // MXFP4: thanh ghi ID/EX cho toan hang acc (rd) va funct7; flush cung dieu kien voi cac thanh ghi ID/EX khac
++    always @(posedge clk or negedge rst_n) begin
++        if(!rst_n) begin
++            RD3E <= 0;
++            funct7E <= 0;
++        end else if (FlushE) begin
++            RD3E <= 0;
++            funct7E <= 0;
++        end else begin
++            RD3E <= RD3D;
++            funct7E <= instrD[31:25];
++        end
++    end
++
++    assign SrcCE = (ForwardCE == 2'b00) ? RD3E :
++                   (ForwardCE == 2'b01) ? ResultW :
++                   (ForwardCE == 2'b10) ? ALUResultM : 32'bx;
++
+     assign SrcAE = (ForwardAE == 2'b00) ? RD1E :
+                     (ForwardAE == 2'b01) ? ResultW :
+                     (ForwardAE == 2'b10) ? ALUResultM : 2'bxx;
+@@ -191,6 +226,35 @@
+         endcase
+     end
+ 
++    // MXFP4: khoi MX. Stage 1 o tang E (rs1, rs2, acc sau forwarding), stage 2 o tang M (doc scale, ket qua to hop).
++    // Thanh ghi E->M nam ben trong khoi; thanh ghi M->W (MXResultW, ScaleDataW) nam o day.
++    mxfp4_unit mx_unit (
++        .clk(clk), .rst_n(rst_n),
++        .valid(MXValidE), .funct3(funct3E), .funct7(funct7E),
++        .rs1(SrcAE), .rs2(WriteDataE), .acc(SrcCE),
++        .scale_a(scale_a), .scale_b(scale_b),
++        .scale_ridx_a(scale_ridx_a), .scale_ridx_b(scale_ridx_b),
++        .result(MXResultM),
++        .scale_we(mx_scale_we), .scale_widx(mx_scale_widx), .scale_wdata(mx_scale_wdata)
++    );
++
++    scale_regfile scale_rf (
++        .clk(clk), .rst_n(rst_n),
++        .we(ScaleWriteW), .widx(ScaleIdxW), .wdata(ScaleDataW),
++        .ridx_a(scale_ridx_a), .ridx_b(scale_ridx_b),
++        .rdata_a(scale_a), .rdata_b(scale_b)
++    );
++
++    always @(posedge clk or negedge rst_n) begin
++        if(!rst_n) begin
++            MXResultW <= 0;
++            ScaleDataW <= 0;
++        end else begin
++            MXResultW <= MXResultM;
++            ScaleDataW <= mx_scale_wdata;
++        end
++    end
++
+     //IE_IW
+     always @(posedge clk or negedge rst_n) begin
+         if(!rst_n) begin
+@@ -208,6 +272,7 @@
+ 
+     assign ResultW = (ResultSrcW == 2'b00) ? ALUResultW :
+                      (ResultSrcW == 2'b01) ? ReadDataW :
+-                     (ResultSrcW == 2'b10) ? PCPlusW : 2'bxx;      
++                     (ResultSrcW == 2'b10) ? PCPlusW :
++                     (ResultSrcW == 2'b11) ? MXResultW : 2'bxx;      
+     
+ endmodule
+\ No newline at end of file
+--- a/Hazard_Unit.sv
++++ b/Hazard_Unit.sv
+@@ -3,11 +3,16 @@
+     input [4:0] RdM, RdW, RdE,
+     input RegWriteW, RegWriteM, PCSrcE, //PCJalSrcE;
+     input [1:0] ResultSrcE,
+-    output reg [1:0] ForwardAE, ForwardBE,
++    // MXFP4
++    input [4:0] RdD,
++    input UsesRdSrcD,
++    input ScaleReadAD, ScaleReadBD, ScaleWriteE, ScaleWriteM, ScaleWriteW,
++    input [2:0] ScaleIdxAD, ScaleIdxBD, ScaleIdxE, ScaleIdxM, ScaleIdxW,
++    output reg [1:0] ForwardAE, ForwardBE, ForwardCE,
+     output StallD, StallF, FlushD, FlushE
+ ); 
+ 
+-    wire lwStall;
++    wire lwStall, scaleStall;
+ 
+     always @(Rs1E, Rs2E, RdM, RdW, RegWriteM, RegWriteW) begin
+         ForwardAE = 2'b00;
+@@ -28,11 +33,27 @@
+         end
+     end
+ 
+-    assign lwStall = (ResultSrcE[0] == 1) & ((RdE == Rs1D) | (RdE == Rs2D));
+-    assign StallF = lwStall;
+-    assign StallD = lwStall;
++    // MXFP4: ForwardCE chon toan hang acc (rd) cua mx.dot/mx.cvt.mx/mx.amax; rd cua lenh o E chinh la chi so nguon
++    always @(*) begin
++        ForwardCE = 2'b00;
++        if ((RdE == RdM) & RegWriteM & (RdE != 0))      ForwardCE = 2'b10;
++        else if ((RdE == RdW) & RegWriteW & (RdE != 0)) ForwardCE = 2'b01;
++    end
++
++    // MXFP4: lenh o E co ResultSrcE[0] = 1 (load hoac ket qua MX) chua co du lieu o dau M, nen them dieu kien rd lam nguon
++    assign lwStall = (ResultSrcE[0] == 1) & ((RdE == Rs1D) | (RdE == Rs2D) | (UsesRdSrcD & (RdE == RdD) & (RdE != 0)));
++
++    // MXFP4: scoreboard scale, stall khi lenh o D doc thanh ghi scale (cung chi so) ma lenh ghi o E/M/W chua xong.
++    // ~PCSrcE: khi branch/jump o E dang taken thi stall se thang flush va lam mat nhanh, nen khong stall.
++    wire hitE = ScaleWriteE & ((ScaleIdxE == ScaleIdxAD) | (ScaleReadBD & (ScaleIdxE == ScaleIdxBD)));
++    wire hitM = ScaleWriteM & ((ScaleIdxM == ScaleIdxAD) | (ScaleReadBD & (ScaleIdxM == ScaleIdxBD)));
++    wire hitW = ScaleWriteW & ((ScaleIdxW == ScaleIdxAD) | (ScaleReadBD & (ScaleIdxW == ScaleIdxBD)));
++    assign scaleStall = ScaleReadAD & (hitE | hitM | hitW) & ~PCSrcE;
++
++    assign StallF = lwStall | scaleStall;
++    assign StallD = lwStall | scaleStall;
+ 
+-    assign FlushE = lwStall | PCSrcE; //PCJalSrcE;
++    assign FlushE = lwStall | scaleStall | PCSrcE; //PCJalSrcE;
+     assign FlushD = PCSrcE; //PCJalSrcE;
+ 
+ endmodule
+\ No newline at end of file
+--- a/regfile.sv
++++ b/regfile.sv
+@@ -1,8 +1,10 @@
+ module regfile (
+     input clk, we3,
+     input logic [4:0] a1, a2, a3,
++    input logic [4:0] a4,                 // MXFP4: cong doc thu 3 (toan hang acc = rd)
+     input logic [31:0] wd3,
+-    output logic [31:0] rd1, rd2
++    output logic [31:0] rd1, rd2,
++    output logic [31:0] rd4               // MXFP4
+ );
+ 
+     reg [31:0] rf [0:31];
+@@ -20,6 +22,7 @@
+         // bypass: neu dang ghi cung thanh ghi (lenh o tang WB) thi lay luon gia tri moi
+         rd1 <= (a1 != 0) ? ((we3 && a3 == a1) ? wd3 : rf[a1]) : 0;
+         rd2 <= (a2 != 0) ? ((we3 && a3 == a2) ? wd3 : rf[a2]) : 0;
++        rd4 <= (a4 != 0) ? ((we3 && a3 == a4) ? wd3 : rf[a4]) : 0;   // MXFP4
+     end
+     
+ endmodule
+\ No newline at end of file
+--- a/riscv_32i.sv
++++ b/riscv_32i.sv
+@@ -13,12 +13,17 @@
+     wire [3:0] ALUControlE;
+     wire [4:0] Rs1D, Rs1E, Rs2D, Rs2E, RdD, RdE, RdM, RdW; 
+ 	 wire [31:0]instrD;
++    // MXFP4
++    wire [1:0] ForwardCE;
++    wire MXValidE, UsesRdSrcD, ScaleReadAD, ScaleReadBD, ScaleWriteE, ScaleWriteM, ScaleWriteW;
++    wire [2:0] ScaleIdxAD, ScaleIdxBD, ScaleIdxE, ScaleIdxM, ScaleIdxW;
+ 
+     Control_Unit control_unit (
+         .clk(clk),
+ 		  .rst_n(rst_n),
+         .Op(instrD[6:0]),
+         .funct3(instrD[14:12]),
++        .funct7(instrD[31:25]),
+         .funct7b5(instrD[30]),
+         .ZeroE(ZeroE),
+         .SignE(SignE),
+@@ -35,7 +40,19 @@
+         .ALUSrcBE(ALUSrcBE),
+         .PCJalSrcE(PCJalSrcE),
+         .ImmSrcD(ImmSrcD),
+-        .PCSrcE(PCSrcE)
++        .PCSrcE(PCSrcE),
++        .MXValidE(MXValidE),
++        .UsesRdSrcD(UsesRdSrcD),
++        .ScaleReadAD(ScaleReadAD),
++        .ScaleReadBD(ScaleReadBD),
++        .ScaleWriteE(ScaleWriteE),
++        .ScaleWriteM(ScaleWriteM),
++        .ScaleWriteW(ScaleWriteW),
++        .ScaleIdxAD(ScaleIdxAD),
++        .ScaleIdxBD(ScaleIdxBD),
++        .ScaleIdxE(ScaleIdxE),
++        .ScaleIdxM(ScaleIdxM),
++        .ScaleIdxW(ScaleIdxW)
+     );
+ 
+     Hazard_Unit hazard_unit (
+@@ -55,7 +72,20 @@
+         .Rs1D(Rs1D),
+         .Rs2D(Rs2D),
+         .Rs2E(Rs2E),
+-        .RdE(RdE)
++        .RdE(RdE),
++        .RdD(RdD),
++        .UsesRdSrcD(UsesRdSrcD),
++        .ScaleReadAD(ScaleReadAD),
++        .ScaleReadBD(ScaleReadBD),
++        .ScaleWriteE(ScaleWriteE),
++        .ScaleWriteM(ScaleWriteM),
++        .ScaleWriteW(ScaleWriteW),
++        .ScaleIdxAD(ScaleIdxAD),
++        .ScaleIdxBD(ScaleIdxBD),
++        .ScaleIdxE(ScaleIdxE),
++        .ScaleIdxM(ScaleIdxM),
++        .ScaleIdxW(ScaleIdxW),
++        .ForwardCE(ForwardCE)
+     );
+ 
+     Datapath datapath (
+@@ -92,7 +122,12 @@
+         .StallD(StallD),
+         .StallF(StallF),
+         .FlushD(FlushD),
+-        .FlushE(FlushE)
++        .FlushE(FlushE),
++        .RdD(RdD),
++        .ForwardCE(ForwardCE),
++        .MXValidE(MXValidE),
++        .ScaleWriteW(ScaleWriteW),
++        .ScaleIdxW(ScaleIdxW)
+     );
+ 
+ endmodule
+\ No newline at end of file
+--- a/tb_regfile.sv
++++ b/tb_regfile.sv
+@@ -19,9 +19,11 @@
+ 		.a1(a1),
+ 		.a2(a2),
+ 		.a3(a3),
++		.a4(5'd0),      // MXFP4: cong doc thu 3 khong dung o test nay
+ 		.wd3(wd3),
+ 		.rd1(rd1),
+-		.rd2(rd2)
++		.rd2(rd2),
++		.rd4()
+ 	);
+ 	always begin //khởi tạo clk
+ 	// CLOCK CYCLE = 10
+--- a/Pipeline_FINAL.qsf
++++ b/Pipeline_FINAL.qsf
+@@ -55,6 +55,8 @@
+ set_global_assignment -name SYSTEMVERILOG_FILE Datapath.sv
+ set_global_assignment -name SYSTEMVERILOG_FILE Control_Unit.sv
+ set_global_assignment -name SYSTEMVERILOG_FILE ALU.sv
++set_global_assignment -name SYSTEMVERILOG_FILE mx/rtl/mxfp4_unit.sv
++set_global_assignment -name SYSTEMVERILOG_FILE mx/rtl/scale_regfile.sv
+ set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+ set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+ set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85

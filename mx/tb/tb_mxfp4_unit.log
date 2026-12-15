@@ -1,0 +1,6 @@
+So lenh hop nhat: 17844 (dot 6878, cvt_mx 3077, cvt_f32 5760, amax 1361, sscale 256, sget/sset 256 moi loai)
+Luot 1 (dung thu tu, back-to-back): loi tich luy = 0
+Luot 2 (hoan vi + bong): loi tich luy = 0
+Da kiem tra: 34664 ket qua, 1024 ghi scale, 5947 bong, 35688 chi so scale
+PASS: mxfp4_unit khop bit-exact voi golden
+tb_mxfp4_unit.sv:248: $finish called at 832808000 (1ps)

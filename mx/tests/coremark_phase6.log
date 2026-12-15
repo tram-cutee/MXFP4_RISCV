@@ -1,0 +1,20 @@
+2K performance run parameters for coremark.
+CoreMark Size    : 666
+Total ticks      : 10805294
+Total time (secs): 0
+ERROR! Must execute for at least 10 secs for a valid result!
+Iterations       : 10
+Compiler version : GCC13.2.0
+Compiler flags   : -O2_rv32i
+Memory location  : STACK
+seedcrc          : 0xe9f5
+[0]crclist       : 0xe714
+[0]crcmatrix     : 0x1fd7
+[0]crcstate      : 0x8e3a
+[0]crcfinal      : 0xfcaf
+Errors detected
+
+[SIM] Ket thuc: ma thoat = 0, tong so cycle = 10846150
+[SIM] load-use stall = 204147, branch/jump flush = 1518388
+[SIM] so lenh (uoc tinh) = 7605223, CPI = 1.426145
+/home/claude/work/repo/mx/sim/../../sim/tb_coremark.sv:52: $finish called at 216923110000 (1ps)
