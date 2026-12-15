@@ -21,3 +21,6 @@ cd sim
 ./build_coremark.sh 10 && ./run_sim.sh
 ```
 CoreMark itself is not included; `build_coremark.sh` expects a clone of eembc/coremark (Apache-2.0).
+
+## MXFP4 extension
+Xem `MXFP4_ISA.md` (đặc tả, kết quả kiểm chứng) và `SPEC_STATUS.md` (đối chiếu với `spec.md`). Nhân ma trận MXFP4: `mx/sim/run_matmul.sh`.
