@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MXFP4 trên RISC-V RV32I — Slide báo cáo</title>
+<style>
+:root{
+  --bg:#0a1020; --bg2:#0f1830; --panel:#141f3a; --panel2:#1a2848; --line:#2a3a64;
+  --text:#e8edf8; --muted:#93a3c4; --dim:#6b7ba0;
+  --teal:#2dd4bf; --amber:#fbbf24; --violet:#a78bfa; --rose:#fb7185; --blue:#60a5fa; --green:#4ade80;
+  --mono:"JetBrains Mono","Fira Code","SF Mono",Consolas,"DejaVu Sans Mono",monospace;
+  --sans:"Inter","Segoe UI","Helvetica Neue",Arial,system-ui,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#050912;overflow:hidden;font-family:var(--sans);color:var(--text)}
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{width:1280px;height:720px;position:relative;transform-origin:center center;flex:none;
+  background:radial-gradient(1200px 700px at 85% -10%,#1a2a55 0%,transparent 60%),radial-gradient(900px 600px at -5% 110%,#10304a 0%,transparent 55%),var(--bg);
+  overflow:hidden;box-shadow:0 20px 80px #000a}
+.slide{position:absolute;inset:0;padding:44px 64px 56px;display:none;flex-direction:column}
+.slide.active{display:flex;animation:in .35s ease both}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.kicker{font-family:var(--mono);font-size:14px;letter-spacing:.16em;text-transform:uppercase;color:var(--teal);margin-bottom:8px}
+h1{font-size:54px;line-height:1.12;font-weight:800;letter-spacing:-.02em}
+h2{font-size:36px;line-height:1.15;font-weight:750;letter-spacing:-.015em;margin-bottom:22px}
+h3{font-size:21px;font-weight:700;margin-bottom:8px}
+p,li{font-size:20px;line-height:1.5;color:var(--text)}
+.muted{color:var(--muted)} .dim{color:var(--dim)}
+.teal{color:var(--teal)} .amber{color:var(--amber)} .violet{color:var(--violet)} .rose{color:var(--rose)} .blue{color:var(--blue)} .green{color:var(--green)}
+b,strong{font-weight:700}
+code,.mono{font-family:var(--mono)}
+code{font-size:.88em;background:#0b1630;border:1px solid var(--line);padding:1px 7px;border-radius:6px;color:#cfe3ff}
+ul{list-style:none} ul li{position:relative;padding-left:22px;margin:7px 0}
+ul li::before{content:"";position:absolute;left:2px;top:.62em;width:8px;height:8px;border-radius:2px;background:var(--teal)}
+ul.sm li{font-size:17.5px;margin:5px 0} ul.sm li::before{top:.58em;width:7px;height:7px}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:1fr 1fr} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+.card{background:linear-gradient(180deg,var(--panel),#101a33);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.card h3{font-size:20px}
+.card p,.card li{font-size:18px}
+.card.sm p,.card.sm li{font-size:16.5px;line-height:1.45}
+.tag{display:inline-block;font-family:var(--mono);font-size:13px;padding:2px 9px;border-radius:999px;border:1px solid currentColor;margin-right:6px;vertical-align:middle;white-space:nowrap}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.stat .n{font-size:38px;font-weight:800;line-height:1.05;letter-spacing:-.02em}
+.stat .l{font-size:15px;color:var(--muted);margin-top:4px;line-height:1.35}
+table{width:100%;border-collapse:collapse;font-size:17px}
+th{font-family:var(--mono);font-weight:600;font-size:13.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:2px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid #22325a;vertical-align:top;line-height:1.38}
+tr:last-child td{border-bottom:none}
+td.m{font-family:var(--mono);font-size:15.5px;color:#cfe3ff;white-space:nowrap}
+td.m.violet{color:var(--violet)} td.m.amber{color:var(--amber)} td.m.teal{color:var(--teal)} td.m.green{color:var(--green)} td.m.rose{color:var(--rose)}
+.pill{display:inline-block;font-size:13.5px;font-weight:700;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.ok{background:#12351f;color:var(--green);border:1px solid #1f6a3a}
+.part{background:#3a2d0b;color:var(--amber);border:1px solid #7a5a12}
+.miss{background:#3b1520;color:var(--rose);border:1px solid #7d2a40}
+pre.code{font-family:var(--mono);font-size:15px;line-height:1.5;background:#08102a;border:1px solid var(--line);border-radius:12px;padding:14px 18px;color:#d5e4ff;overflow:hidden;white-space:pre}
+pre.code .c{color:#6f86b8} pre.code .k{color:var(--violet)} pre.code .n{color:var(--amber)} pre.code .s{color:var(--teal)}
+.foot{position:absolute;left:64px;right:64px;bottom:18px;display:flex;justify-content:space-between;font-family:var(--mono);font-size:12.5px;color:var(--dim)}
+#bar{position:absolute;left:0;bottom:0;height:4px;background:linear-gradient(90deg,var(--teal),var(--violet));transition:width .3s}
+.note{font-size:15.5px;color:var(--muted);line-height:1.45}
+.hl{background:linear-gradient(transparent 62%,#2dd4bf33 62%)}
+/* bit fields */
+.bf{display:flex;gap:3px;margin:6px 0 4px}
+.bf .f{flex:var(--w);min-width:0;text-align:center;border-radius:7px;padding:8px 2px 6px;border:1px solid var(--line);background:var(--panel2);font-family:var(--mono);font-size:15px;line-height:1.15;position:relative}
+.bf .f small{display:block;font-size:11px;color:var(--muted);margin-top:4px;letter-spacing:.02em}
+.bf .f.a{background:#0f3a3a;border-color:#1f8a7d;color:#aef5ea}
+.bf .f.b{background:#33275f;border-color:#6d56c9;color:#d9ccff}
+.bf .f.c{background:#4a3410;border-color:#a37620;color:#ffe3a1}
+.bf .f.d{background:#4a1c2b;border-color:#a8405f;color:#ffc9d6}
+.bf .f.e{background:#173357;border-color:#3f78c0;color:#c5def9}
+.bf .f.z{background:#10192f;color:#6b7ba0;border-style:dashed}
+.step{display:flex;gap:14px;align-items:flex-start}
+.step .no{flex:none;width:34px;height:34px;border-radius:50%;background:var(--teal);color:#05201c;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:17px;margin-top:2px}
+.flow{display:flex;align-items:stretch;gap:0}
+.flow .b{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px;text-align:center;font-size:16px;line-height:1.35}
+.flow .ar{flex:none;width:30px;display:flex;align-items:center;justify-content:center;color:var(--teal);font-size:22px}
+.cell4{display:inline-flex;width:58px;height:46px;align-items:center;justify-content:center;border-radius:8px;border:1px solid var(--line);background:var(--panel2);font-family:var(--mono);font-size:16px}
+.tl{display:grid;gap:4px;font-family:var(--mono);font-size:14.5px;text-align:center}
+.tl div{padding:7px 0;border-radius:6px;background:var(--panel2);border:1px solid var(--line)}
+.tl .lab{background:none;border:none;text-align:right;padding-right:10px;color:var(--muted);font-family:var(--sans);font-size:15px}
+.tl .mx{background:#33275f;border-color:#6d56c9;color:#d9ccff}
+.tl .fd{background:#15264a}
+.tl .w{background:#0f3a3a;border-color:#1f8a7d;color:#aef5ea}
+@media print{
+  @page{size:1280px 720px;margin:0}
+  html,body{overflow:visible;height:auto;background:#fff}
+  #viewport{position:static;display:block}
+  #stage{transform:none!important;box-shadow:none;height:auto;overflow:visible}
+  .slide{position:relative;display:flex!important;width:1280px;height:720px;page-break-after:always;animation:none}
+  #bar,#hint{display:none}
+}
+#hint{position:fixed;right:14px;top:10px;font-family:var(--mono);font-size:12px;color:#5d6e96;z-index:5;transition:opacity 1s}
+body.static .slide.active{animation:none}
+body.static #hint{display:none}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+
+<!-- ============ 1. TITLE ============ -->
+<section class="slide" style="justify-content:center">
+  <div class="kicker">Báo cáo đề tài</div>
+  <h1>Mở rộng phép toán <span class="teal">MXFP4</span><br>cho vi xử lý <span class="violet">RISC-V RV32I</span> pipeline 5 tầng</h1>
+  <p class="muted" style="margin-top:22px;font-size:23px;max-width:900px">Thiết kế, đánh giá lõi RV32I trên FPGA và bổ sung lệnh custom cho nhân ma trận với weight và activation ở định dạng MXFP4 (chuẩn OCP Microscaling).</p>
+  <div style="margin-top:34px;display:flex;gap:12px;flex-wrap:wrap">
+    <span class="tag teal">RV32I · 37 lệnh</span><span class="tag violet">9 lệnh MXFP4 custom</span><span class="tag amber">Cyclone IV EP4CE115 · DE2-115 · 50 MHz</span><span class="tag blue">OCP MX v1.0</span>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>1 / 26</span></div>
+</section>
+
+<!-- ============ 2. TỔNG QUAN ============ -->
+<section class="slide">
+  <div class="kicker">01 · Tổng quan</div>
+  <h2>Tổng quan project</h2>
+  <div class="grid g3" style="margin-bottom:20px">
+    <div class="card"><h3 class="teal">① Lõi RV32I nền tảng</h3>
+      <ul class="sm"><li>Pipeline 5 tầng IF/ID/EX/MEM/WB</li><li>Hazard unit: forwarding, stall load-use, flush branch</li><li>Không có lệnh M, không FPU, không CSR/ngắt</li><li>imem/dmem 64 KB, không UART</li></ul></div>
+    <div class="card"><h3 class="violet">② Phần mở rộng MXFP4</h3>
+      <ul class="sm"><li>9 lệnh custom (opcode custom-0 và custom-1)</li><li>Khối <code>mxfp4_unit</code> 5 tầng, độ trễ cố định</li><li>Scale register file 8 × 8 bit</li><li>Hazard riêng cho GPR và scale</li></ul></div>
+    <div class="card"><h3 class="amber">③ Phần mềm và kiểm chứng</h3>
+      <ul class="sm"><li>Golden model Python bit-exact (<code>Fraction</code>)</li><li>Testbench, vector, chương trình tự kiểm <code>.S</code></li><li>Header <code>mxfp4.h</code> (<code>.insn</code>), kernel quantize / dot / matmul</li><li>Mutation testing</li></ul></div>
+  </div>
+  <div class="grid g4">
+    <div class="stat"><div class="n teal">37</div><div class="l">lệnh RV32I cơ bản</div></div>
+    <div class="stat"><div class="n violet">9</div><div class="l">lệnh MXFP4 custom</div></div>
+    <div class="stat"><div class="n amber">34.664</div><div class="l">kết quả RTL khớp golden từng bit (unit test)</div></div>
+    <div class="stat"><div class="n blue">5 tầng</div><div class="l">pipeline khối MX (E, M, X1, X2, X3)</div></div>
+  </div>
+  <p class="note" style="margin-top:16px">Cấu trúc repo: <code>*.sv</code> (lõi) · <code>mx/rtl</code> (khối MX) · <code>mx/golden</code> (model Python) · <code>mx/tb</code>, <code>mx/tests</code> · <code>mx/sw</code> (C + inline asm) · <code>sim/</code> (toolchain, CoreMark)</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>2 / 26</span></div>
+</section>
+
+<!-- ============ 3. MỤC ĐÍCH ============ -->
+<section class="slide">
+  <div class="kicker">02 · Mục đích</div>
+  <h2>Mục đích của project</h2>
+  <p class="muted" style="margin-bottom:20px;font-size:21px">Đề tài: <i>Thiết kế, đánh giá vi xử lý RISC-V RV32I pipeline 5 tầng trên FPGA, mở rộng phép toán MXFP4 cho nhân ma trận.</i></p>
+  <div class="grid" style="gap:14px">
+    <div class="card step"><div class="no">1</div><div><h3>Xây lõi RV32I làm nền tảng</h3><p class="muted">37 lệnh, pipeline 5 tầng, chạy 50 MHz trên DE2-115. Chỉ tiêu: ~1.500 LUT, ~1.600 FF, 0 DSP, ~0,9 CoreMark/MHz, CPI ~1,4, ~0,1 W.</p></div></div>
+    <div class="card step"><div class="no" style="background:var(--violet)">2</div><div><h3>Mở rộng phép toán MXFP4 trong phần cứng</h3><p class="muted">Chuyển FP32 ↔ MXFP4, tích vô hướng 8 phần tử, tìm scale, nạp/lưu scale. Đo tài nguyên, tần số, hiệu năng.</p></div></div>
+    <div class="card step"><div class="no" style="background:var(--amber)">3</div><div><h3>Nhân ma trận với weight và activation đều là MXFP4</h3><p class="muted">So sánh với bản chạy bằng RV32I thuần về độ đúng và số chu kỳ.</p></div></div>
+  </div>
+  <p style="margin-top:20px"><b class="teal">Vì sao MXFP4:</b> mỗi phần tử chỉ tốn khoảng 4,25 bit (so với 32 bit của FP32), giảm mạnh bộ nhớ và băng thông cho suy luận mạng nơ-ron trên thiết bị nhỏ.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>3 / 26</span></div>
+</section>
+
+<!-- ============ 4. CẢI TIẾN ============ -->
+<section class="slide">
+  <div class="kicker">03 · Cải tiến mới</div>
+  <h2>Project có gì mới</h2>
+  <div class="grid g3" style="gap:14px">
+    <div class="card sm"><h3 class="teal">MXFP4 trên FPGA</h3><p>Các công trình MXDOTP/VMXDOTP (ETH Zurich, Bologna) báo cáo trên ASIC 12 nm. Theo khảo sát của nhóm, chưa thấy triển khai MXFP4 trên FPGA.</p></div>
+    <div class="card sm"><h3 class="violet">Phần cứng tự tìm scale</h3><p><code>mx.amax</code> lấy exponent lớn nhất, <code>mx.sscale</code> suy ra scale UE8M0. Phần mềm không cần tính <code>log2</code>.</p></div>
+    <div class="card sm"><h3 class="amber">Dot 8 phần tử, một lần làm tròn</h3><p>Tích các cặp E2M1 cộng thành số nguyên 12 bit chính xác (|T| ≤ 1152), cộng với accumulator FP32 rồi làm tròn RNE đúng một lần.</p></div>
+    <div class="card sm"><h3 class="blue">Không cần FPU</h3><p>FP32 chỉ là bit pattern trong thanh ghi x (kiểu Zfinx). Phần cứng FP32 chỉ có phần cần cho convert và accumulate.</p></div>
+    <div class="card sm"><h3 class="rose">Pipeline MX 5 tầng, kênh ghi riêng</h3><p>Bản 2 tầng không đạt timing (slack −31,167 ns). Chia 5 tầng và thêm kênh ghi riêng vào W: slack +1,069 ns ở 20 ns.</p></div>
+    <div class="card sm"><h3 class="green">Đúng chuẩn, kiểm chứng chặt</h3><p>RNE, saturate ±6, subnormal đầy đủ, NaN scale. Golden bit-exact, lệnh illegal có cờ <code>illegal_seen</code>, mutation testing.</p></div>
+  </div>
+  <p class="note" style="margin-top:16px">Thêm: scale register file riêng, <code>mx.lds</code>/<code>mx.sts</code> nạp/lưu scale qua đường byte-lane có sẵn, scoreboard hazard so theo chỉ số scale, header <code>.insn</code> không cần sửa GCC/binutils.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>4 / 26</span></div>
+</section>
+
+<!-- ============ 5. MXFP4 LÀ GÌ ============ -->
+<section class="slide">
+  <div class="kicker">04 · MXFP4</div>
+  <h2>MXFP4 là gì</h2>
+  <p style="margin-bottom:14px">Định dạng <b>vi mô (Microscaling)</b> theo OCP MX v1.0: một <b class="teal">block 32 phần tử FP4</b> dùng chung <b class="amber">một scale 8 bit</b>.</p>
+  <div id="blk" style="display:flex;gap:3px;margin:6px 0 12px"></div>
+  <div class="grid g3" style="margin-bottom:16px">
+    <div class="stat"><div class="n teal">32 × 4 bit</div><div class="l">payload E2M1 = 128 bit = 16 byte = 4 word</div></div>
+    <div class="stat"><div class="n amber">+ 8 bit</div><div class="l">scale UE8M0 dùng chung cho cả block</div></div>
+    <div class="stat"><div class="n violet">4,25 bit / phần tử</div><div class="l">(128 + 8) / 32. FP32 là 32 bit, nhỏ hơn 7,5 lần</div></div>
+  </div>
+  <div class="card" style="text-align:center;padding:16px"><span style="font-size:30px;font-family:var(--mono)">x<sub>i</sub> ≈ <span class="amber">2<sup>E − 127</sup></span> × <span class="teal">P<sub>i</sub></span></span><div class="note" style="margin-top:6px">P<sub>i</sub>: giá trị FP4 của phần tử i · E: scale 8 bit của block</div></div>
+  <p class="note" style="margin-top:12px"><b>Ý tưởng:</b> FP4 chỉ biểu diễn từ 0,5 đến 6 nên dải động rất hẹp. Scale chung dịch cả block vào đúng vùng biểu diễn, mỗi phần tử không phải trả thêm bit mũ.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>5 / 26</span></div>
+</section>
+
+<!-- ============ 6. E2M1 + UE8M0 ============ -->
+<section class="slide">
+  <div class="kicker">04 · MXFP4 — định dạng thành phần</div>
+  <h2>Phần tử E2M1 và scale UE8M0</h2>
+  <div class="grid g2" style="gap:22px">
+    <div>
+      <h3 class="teal">E2M1 (FP4, 4 bit): <code>s e e m</code></h3>
+      <p class="note" style="margin-bottom:8px">bit 3 = dấu · bit 2:1 = exponent (bias 1) · bit 0 = mantissa. Không có Inf/NaN. Có +0 và −0.</p>
+      <table>
+        <tr><th>code</th><th>000</th><th>001</th><th>010</th><th>011</th><th>100</th><th>101</th><th>110</th><th>111</th></tr>
+        <tr><td class="m">giá trị</td><td class="m">0</td><td class="m">0,5</td><td class="m">1</td><td class="m">1,5</td><td class="m">2</td><td class="m">3</td><td class="m">4</td><td class="m">6</td></tr>
+      </table>
+      <div id="grid-bars" style="display:flex;align-items:flex-end;gap:8px;height:110px;margin:12px 4px 0"></div>
+      <p class="note" style="margin-top:8px">Max = 6 = 2² × 1,5 nên <code>emax_elem = 2</code>. Lưới không đều: dày ở gần 0, thưa ở lớn.</p>
+    </div>
+    <div>
+      <h3 class="amber">UE8M0 (scale, 8 bit không dấu)</h3>
+      <ul class="sm">
+        <li>Giá trị = <code>2<sup>E − 127</sup></code>, <code>E</code> từ 0 đến 254</li>
+        <li><code>E = 127</code> → ×1 · <code>E = 125</code> → ×0,25</li>
+        <li><code>0xFF</code> là NaN: cả block là NaN</li>
+        <li>Không có số 0, không có dấu, không có Inf</li>
+        <li>Reset của scale register: 127 (tức ×1)</li>
+      </ul>
+      <h3 class="violet" style="margin-top:18px">Đóng gói trong bộ nhớ</h3>
+      <ul class="sm">
+        <li>1 word 32 bit = 8 phần tử, <b>phần tử i ở bit [4i+3 : 4i]</b></li>
+        <li>Block 32 phần tử = 4 word liên tiếp (16 byte, căn 16)</li>
+        <li>Payload block b ở <code>P + 16·b</code>, scale block b ở <code>S + b</code> (mảng riêng)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>6 / 26</span></div>
+</section>
+
+<!-- ============ 7. BACKGROUND ============ -->
+<section class="slide">
+  <div class="kicker">05 · Background</div>
+  <h2>Bối cảnh và công trình liên quan</h2>
+  <div class="grid g2" style="gap:22px">
+    <div>
+      <table>
+        <tr><th>Công trình</th><th>Nội dung</th></tr>
+        <tr><td><b>OCP MX v1.0</b></td><td>Chuẩn Microscaling Data Formats for Deep Learning: block 32, scale E8M0, nhiều kiểu phần tử</td></tr>
+        <tr><td><b>MXDOTP</b> (ASAP 2025)</td><td>Mở rộng ISA RISC-V cho MX dot product, báo cáo trên ASIC 12 nm</td></tr>
+        <tr><td><b>VMXDOTP</b> (DATE 2026)</td><td>Mở rộng RISC-V Vector cho MX dot product</td></tr>
+        <tr><td><b class="teal">Project này</b></td><td>MXFP4 trên lõi RV32I vô hướng, tổng hợp và đo trên FPGA Cyclone IV</td></tr>
+      </table>
+      <p class="note" style="margin-top:12px">Kết luận khảo sát của nhóm: chưa tìm thấy triển khai MXFP4 trên FPGA trong các tài liệu đã đọc, nên đây là hướng có thể đóng góp.</p>
+    </div>
+    <div class="card">
+      <h3 class="amber">Quy tắc chuẩn OCP mà thiết kế bám theo</h3>
+      <ul class="sm">
+        <li>Chọn scale: <code>floor(log2 max|x|) − emax_elem</code> (E2M1: emax = 2)</li>
+        <li>Làm tròn <b>roundTiesToEven</b>, vượt max thì <b>saturate</b> về ±6</li>
+        <li>Scale nhỏ hơn 2<sup>−127</sup> thì lấy 2<sup>−127</sup> (S = 0)</li>
+        <li>Block có Inf/NaN: scale là NaN (<code>0xFF</code>)</li>
+        <li>Dot: <code>X(A)·X(B)·Σ P<sub>i</sub>(A)·P<sub>i</sub>(B)</code>; thứ tự và độ chính xác trung gian do implementation quyết định</li>
+        <li>Chỗ spec để ngỏ (subnormal, NaN khi convert) được chốt và ghi trong <code>MXFP4_ISA.md</code></li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>7 / 26</span></div>
+</section>
+
+<!-- ============ 8. SPEC ============ -->
+<section class="slide">
+  <div class="kicker">06 · Spec</div>
+  <h2>Spec đề tài và mức đạt được</h2>
+  <table style="font-size:16px">
+    <tr><th style="width:21%">Hạng mục</th><th style="width:22%">Chỉ tiêu</th><th>Hiện trạng</th><th style="width:11%">Đánh giá</th></tr>
+    <tr><td>Tần số</td><td>50 MHz (DE2-115)</td><td>Quartus STA, ràng buộc 20 ns, góc Slow 85°C: slack +1,546 ns (baseline), +1,069 ns (có MX). Fmax ước tính ~54,2 / ~52,8 MHz. Chưa nạp kit.</td><td><span class="pill ok">Đạt (STA)</span></td></tr>
+    <tr><td>Tài nguyên lõi</td><td>~1.500 LUT, ~1.600 FF, 0 DSP</td><td>Vivado, chỉ lõi: 1.529 LUT, 1.595 FF, 0 DSP. Quartus báo LE: ~3.000 LE, 1.499 FF.</td><td><span class="pill ok">Đạt</span></td></tr>
+    <tr><td>Hiệu năng RV32I</td><td>~0,9 CoreMark/MHz, CPI ~1,4</td><td>0,9255 CoreMark/MHz, CPI ước tính 1,426, CRC khớp (mô phỏng 10 vòng, không phải điểm chính thức)</td><td><span class="pill ok">Đạt</span></td></tr>
+    <tr><td>Công suất</td><td>~0,1 W</td><td>Vivado vectorless 0,10 W (chỉ lõi). Chưa đo bản có MX.</td><td><span class="pill part">Một phần</span></td></tr>
+    <tr><td>Phép toán MXFP4</td><td>convert, dot, scale</td><td>9 lệnh, khớp golden từng bit, test hazard, illegal, ngẫu nhiên, mutation</td><td><span class="pill ok">Đạt</span></td></tr>
+    <tr><td>Nhân ma trận MXFP4</td><td>so với RV32I thuần</td><td>8×64 · 64×8 chạy trên CPU, khớp golden 64/64 ô, đã đo số chu kỳ (slide 24)</td><td><span class="pill ok">Đạt</span></td></tr>
+    <tr><td>Vivado cho bản MX</td><td>LUT/FF/Fmax/công suất</td><td>Chưa có</td><td><span class="pill miss">Thiếu</span></td></tr>
+  </table>
+  <p class="note" style="margin-top:12px">Các chỉ tiêu ban đầu dựa trên đánh giá sơ bộ và được kiểm chứng trong quá trình thực hiện (<code>spec.md</code>, <code>SPEC_STATUS.md</code>).</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>8 / 26</span></div>
+</section>
+
+<!-- ============ 9. KIẾN TRÚC ============ -->
+<section class="slide">
+  <div class="kicker">07 · Kiến trúc hệ thống</div>
+  <h2 style="margin-bottom:6px">Kiến trúc: lõi RV32I + khối MX 5 tầng</h2>
+  <svg viewBox="0 0 1180 470" width="1152" height="460" style="display:block;margin:0 auto" font-family="Inter,Segoe UI,Arial,sans-serif">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2dd4bf"/></marker>
+      <marker id="ahv" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#a78bfa"/></marker>
+    </defs>
+    <!-- main pipeline -->
+    <g font-size="18" font-weight="700" fill="#e8edf8">
+      <rect x="10" y="14" width="210" height="76" rx="12" fill="#15264a" stroke="#3f78c0"/><text x="115" y="42" text-anchor="middle">IF</text><text x="115" y="68" text-anchor="middle" font-size="14" font-weight="400" fill="#93a3c4">PC · imem 64 KB @0x0</text>
+      <rect x="245" y="14" width="210" height="76" rx="12" fill="#15264a" stroke="#3f78c0"/><text x="350" y="42" text-anchor="middle">ID</text><text x="350" y="68" text-anchor="middle" font-size="14" font-weight="400" fill="#93a3c4">Control_Unit · imm · regfile</text>
+      <rect x="480" y="14" width="210" height="76" rx="12" fill="#15264a" stroke="#3f78c0"/><text x="585" y="42" text-anchor="middle">EX</text><text x="585" y="68" text-anchor="middle" font-size="14" font-weight="400" fill="#93a3c4">ALU · branch · forward A/B/C</text>
+      <rect x="715" y="14" width="210" height="76" rx="12" fill="#15264a" stroke="#3f78c0"/><text x="820" y="42" text-anchor="middle">MEM</text><text x="820" y="68" text-anchor="middle" font-size="14" font-weight="400" fill="#93a3c4">dmem @0x10000 · byte-lane</text>
+      <rect x="950" y="14" width="210" height="76" rx="12" fill="#15264a" stroke="#3f78c0"/><text x="1055" y="42" text-anchor="middle">WB</text><text x="1055" y="68" text-anchor="middle" font-size="14" font-weight="400" fill="#93a3c4">ResultW (mux 4 nguồn)</text>
+    </g>
+    <g stroke="#2dd4bf" stroke-width="2" fill="none" marker-end="url(#ah)">
+      <line x1="220" y1="52" x2="243" y2="52"/><line x1="455" y1="52" x2="478" y2="52"/><line x1="690" y1="52" x2="713" y2="52"/><line x1="925" y1="52" x2="948" y2="52"/>
+    </g>
+    <!-- regfile -->
+    <rect x="245" y="140" width="210" height="96" rx="12" fill="#0f3a3a" stroke="#1f8a7d"/>
+    <text x="350" y="168" text-anchor="middle" font-size="17" font-weight="700" fill="#aef5ea">regfile 32 × 32</text>
+    <text x="350" y="192" text-anchor="middle" font-size="14" fill="#cdeee9">3 cổng đọc: rs1, rs2, rd (acc)</text>
+    <text x="350" y="212" text-anchor="middle" font-size="14" fill="#cdeee9">1 cổng ghi · bypass W→D</text>
+    <line x1="350" y1="140" x2="350" y2="92" stroke="#2dd4bf" stroke-width="2" marker-end="url(#ah)" marker-start="url(#ah)"/>
+    <!-- MX container -->
+    <rect x="480" y="128" width="690" height="140" rx="14" fill="#1d1640" stroke="#6d56c9" stroke-dasharray="6 4"/>
+    <text x="494" y="150" font-size="14" font-weight="700" fill="#c6b8ff" font-family="monospace">mxfp4_unit · độ trễ cố định 5 tầng</text>
+    <g font-size="17" font-weight="700" fill="#e8edf8">
+      <rect x="490" y="164" width="126" height="92" rx="10" fill="#33275f" stroke="#6d56c9"/><text x="553" y="190" text-anchor="middle">E</text>
+      <rect x="626" y="164" width="126" height="92" rx="10" fill="#33275f" stroke="#6d56c9"/><text x="689" y="190" text-anchor="middle">M</text>
+      <rect x="762" y="164" width="126" height="92" rx="10" fill="#33275f" stroke="#6d56c9"/><text x="825" y="190" text-anchor="middle">X1</text>
+      <rect x="898" y="164" width="126" height="92" rx="10" fill="#33275f" stroke="#6d56c9"/><text x="961" y="190" text-anchor="middle">X2</text>
+      <rect x="1034" y="164" width="126" height="92" rx="10" fill="#33275f" stroke="#6d56c9"/><text x="1097" y="190" text-anchor="middle">X3</text>
+    </g>
+    <g font-size="13" fill="#d9ccff" text-anchor="middle">
+      <text x="553" y="212">tích 8 cặp E2M1</text><text x="553" y="230">tổng T (12 bit)</text>
+      <text x="689" y="212">đọc scale, cộng</text><text x="689" y="230">exponent, đặc biệt</text>
+      <text x="825" y="212">căn lề (dịch phải)</text><text x="825" y="230">+ sticky</text>
+      <text x="961" y="212">cộng / trừ, |.|</text><text x="961" y="230">vị trí bit cao nhất</text>
+      <text x="1097" y="212">chuẩn hóa,</text><text x="1097" y="230">làm tròn RNE, pack</text>
+    </g>
+    <g stroke="#a78bfa" stroke-width="2" fill="none" marker-end="url(#ahv)">
+      <line x1="616" y1="210" x2="624" y2="210"/><line x1="752" y1="210" x2="760" y2="210"/><line x1="888" y1="210" x2="896" y2="210"/><line x1="1024" y1="210" x2="1032" y2="210"/>
+    </g>
+    <line x1="553" y1="92" x2="553" y2="162" stroke="#a78bfa" stroke-width="2" marker-end="url(#ahv)"/>
+    <text x="560" y="116" font-size="13" fill="#c6b8ff">rs1, rs2, acc, funct7</text>
+    <line x1="1097" y1="162" x2="1097" y2="92" stroke="#a78bfa" stroke-width="2" marker-end="url(#ahv)"/>
+    <text x="1088" y="124" font-size="13" fill="#c6b8ff" text-anchor="end">kênh ghi MX → W</text>
+    <!-- scale RF -->
+    <rect x="620" y="304" width="270" height="76" rx="12" fill="#4a3410" stroke="#a37620"/>
+    <text x="755" y="332" text-anchor="middle" font-size="17" font-weight="700" fill="#ffe3a1">scale_regfile 8 × 8 bit</text>
+    <text x="755" y="356" text-anchor="middle" font-size="14" fill="#f3dca2">reset 127 · đọc ở M · ghi ở W</text>
+    <line x1="689" y1="304" x2="689" y2="258" stroke="#fbbf24" stroke-width="2" marker-end="url(#ah)" marker-start="url(#ah)"/>
+    <!-- notes -->
+    <rect x="10" y="140" width="215" height="130" rx="12" fill="#101a33" stroke="#2a3a64"/>
+    <text x="22" y="166" font-size="14" font-weight="700" fill="#93a3c4">Lệnh thường: F D E M W</text>
+    <text x="22" y="190" font-size="14" fill="#93a3c4">Lệnh MX ghi GPR:</text>
+    <text x="22" y="210" font-size="14" fill="#c6b8ff">F D E M X1 X2 X3 W</text>
+    <text x="22" y="236" font-size="13" fill="#6b7ba0">sscale, sset, lds, sts:</text>
+    <text x="22" y="254" font-size="13" fill="#6b7ba0">F D E M W (ghi scale)</text>
+    <!-- hazard -->
+    <rect x="10" y="408" width="1160" height="52" rx="12" fill="#3b1520" stroke="#a8405f"/>
+    <text x="590" y="430" text-anchor="middle" font-size="16" font-weight="700" fill="#ffc9d6">Hazard_Unit</text>
+    <text x="590" y="450" text-anchor="middle" font-size="14" fill="#f5c0cd">ForwardA/B/C · lwStall (load-use + acc) · scaleStall (so chỉ số) · mxStall (RAW, WAW, xung đột cổng ghi) · FlushE khi PCSrcE</text>
+  </svg>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>9 / 26</span></div>
+</section>
+
+<!-- ============ 10. PIPELINE + HAZARD ============ -->
+<section class="slide">
+  <div class="kicker">07 · Kiến trúc hệ thống</div>
+  <h2>Pipeline khối MX và xử lý hazard</h2>
+  <div class="tl" style="grid-template-columns:150px repeat(8,1fr);margin-bottom:14px">
+    <div class="lab">Lệnh thường</div><div class="fd">F</div><div class="fd">D</div><div class="fd">E</div><div class="fd">M</div><div class="w">W</div><div style="visibility:hidden"></div><div style="visibility:hidden"></div><div style="visibility:hidden"></div>
+    <div class="lab">MX ghi GPR</div><div class="fd">F</div><div class="fd">D</div><div class="mx">E</div><div class="mx">M</div><div class="mx">X1</div><div class="mx">X2</div><div class="mx">X3</div><div class="w">W</div>
+    <div class="lab">scale (sscale…)</div><div class="fd">F</div><div class="fd">D</div><div class="fd">E</div><div class="mx">M</div><div class="w">W</div><div style="visibility:hidden"></div><div style="visibility:hidden"></div><div style="visibility:hidden"></div>
+  </div>
+  <div class="grid g2" style="gap:20px">
+    <table style="font-size:16px">
+      <tr><th>Hazard</th><th>Điều kiện (lệnh ở D)</th><th>Stall</th></tr>
+      <tr><td><b>RAW GPR</b></td><td>rs1, rs2 hoặc rd (acc) trùng rd của MX ở E, M, X1, X2</td><td class="m">max(0, 5−d)</td></tr>
+      <tr><td><b>WAW</b></td><td>lệnh thường ghi cùng rd với MX ở E hoặc M</td><td class="m">max(0, 4−d)</td></tr>
+      <tr><td><b>Cổng ghi</b></td><td>lệnh ghi GPR ở D khi MX ở X1</td><td class="m">1 chu kỳ</td></tr>
+      <tr><td><b>RAW scale</b></td><td>reader cùng chỉ số với writer scale ở E, M, W</td><td class="m">3 / 2 / 1 / 0 (d = 1, 2, 3, ≥4)</td></tr>
+    </table>
+    <div class="card sm">
+      <ul class="sm">
+        <li>Khác chỉ số scale: <b>0 stall</b>. <code>mx.dot</code> so cả Sa và Sb.</li>
+        <li>Mọi số hạng stall đều có <code>&amp; ~PCSrcE</code>, nếu không stall thắng flush và <b>mất branch taken</b> (lỗi đã bắt được ở Phase 3).</li>
+        <li>Một cổng ghi regfile, không có bộ đệm kết quả: xung đột tránh bằng stall ở D, thứ tự ghi theo chương trình, không deadlock.</li>
+        <li>MX trong bóng branch bị flush trước khi vào E. MX đã vào E luôn hoàn thành.</li>
+        <li>MX có <code>rd = x0</code>: không tạo tag, không stall, không ghi.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>10 / 26</span></div>
+</section>
+
+<!-- ============ 11. 37 LỆNH RV32I ============ -->
+<section class="slide">
+  <div class="kicker">08 · Tập lệnh RV32I</div>
+  <h2>37 lệnh RV32I của lõi</h2>
+  <div id="rv37" class="grid" style="gap:12px"></div>
+  <div class="grid g2" style="margin-top:16px;gap:20px">
+    <div class="card sm"><ul class="sm"><li>Tổng: 2 + 2 + 6 + 5 + 3 + 9 + 10 = <b class="teal">37</b> lệnh</li><li>Không có FENCE, ECALL, EBREAK, CSR, ngắt</li><li>Không có lệnh M: nhân/chia chạy bằng libgcc (phần mềm)</li></ul></div>
+    <div class="card sm"><ul class="sm"><li>Opcode lạ, ngoài tập này: NOP an toàn (riêng <code>0x0B</code>, <code>0x2B</code> là custom MX, bit sai thì illegal)</li><li>Test từng lệnh: <code>tb_instruction.sv</code>, mỗi lệnh một bài test so với mô hình Python: <b>37/37 PASS</b> (Questa 2021.2, xsim 2024.1). Thêm <code>test_isa.c</code> 27 test + CoreMark.</li></ul></div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>11 / 26</span></div>
+</section>
+
+<!-- ============ 12. BẢNG LỆNH MX ============ -->
+<section class="slide">
+  <div class="kicker">09 · Lệnh MXFP4</div>
+  <h2>Bảng 9 lệnh MXFP4</h2>
+  <table style="font-size:15.5px">
+    <tr><th>Lệnh</th><th>Opcode</th><th>funct3</th><th>Ngữ nghĩa</th><th>Ghi vào</th></tr>
+    <tr><td class="m violet">mx.dot rd, rs1, rs2</td><td class="m">custom-0</td><td class="m">000</td><td>rd ← rd + Σ<sub>8</sub> A[i]·B[i] · 2<sup>Sa+Sb−256</sup> (FP32, một lần RNE)</td><td>GPR rd</td></tr>
+    <tr><td class="m violet">mx.cvt.mx rd, rs1, rs2</td><td class="m">custom-0</td><td class="m">001</td><td>2 FP32 → 2 nibble FP4 chèn vào rd tại nibble 2p và 2p+1</td><td>GPR rd</td></tr>
+    <tr><td class="m violet">mx.cvt.f32 rd, rs1</td><td class="m">custom-0</td><td class="m">010</td><td>rd ← FP32 của phần tử e trong rs1 × 2<sup>S[s]−127</sup></td><td>GPR rd</td></tr>
+    <tr><td class="m violet">mx.amax rd, rs1, rs2</td><td class="m">custom-0</td><td class="m">011</td><td>rd ← max(rd[7:0], exp(rs1), exp(rs2))</td><td>GPR rd</td></tr>
+    <tr><td class="m amber">mx.sscale rs1</td><td class="m">custom-0</td><td class="m">100</td><td>S[s] ← scale suy ra từ max exponent trong rs1</td><td>scale file</td></tr>
+    <tr><td class="m amber">mx.sget rd</td><td class="m">custom-0</td><td class="m">101</td><td>rd ← zero-extend(S[s])</td><td>GPR rd</td></tr>
+    <tr><td class="m amber">mx.sset rs1</td><td class="m">custom-0</td><td class="m">110</td><td>S[s] ← rs1[7:0] (ghi thô)</td><td>scale file</td></tr>
+    <tr><td class="m teal">mx.lds s, imm(rs1)</td><td class="m">custom-1</td><td class="m">100</td><td>S[s] ← mem8[rs1+imm]</td><td>scale file</td></tr>
+    <tr><td class="m teal">mx.sts s, imm(rs1)</td><td class="m">custom-1</td><td class="m">000</td><td>mem8[rs1+imm] ← S[s]</td><td>bộ nhớ</td></tr>
+  </table>
+  <p class="note" style="margin-top:10px">custom-0 = <code>0x0B</code> (<code>0001011</code>), custom-1 = <code>0x2B</code> (<code>0101011</code>). <code>funct3 = 111</code> ở custom-0 và mọi bit dự trữ khác 0 là <b>illegal</b>: không có tác dụng kiến trúc, bật cờ sticky <code>illegal_seen</code>. Chỉ số scale <code>s</code> (0..7) nằm trong mã lệnh.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>12 / 26</span></div>
+</section>
+
+<!-- ============ 13. GIẢI THÍCH: TÍNH TOÁN ============ -->
+<section class="slide">
+  <div class="kicker">09 · Lệnh MXFP4 — giải thích (1/2)</div>
+  <h2>Nhóm lệnh tính toán và chuyển đổi</h2>
+  <div class="grid g2" style="gap:14px">
+    <div class="card sm"><h3 class="violet"><code>mx.dot rd, rs1, rs2</code></h3>
+      <p>rs1 và rs2 mỗi bên chứa 8 phần tử FP4. Tính tổng tích 8 cặp (số nguyên chính xác), nhân 2<sup>Sa+Sb−256</sup>, cộng với giá trị cũ của rd (accumulator FP32) và làm tròn <b>một lần</b>. Sa, Sb là hai scale chọn bằng funct7. Một block 32 phần tử cần 4 lệnh.</p></div>
+    <div class="card sm"><h3 class="violet"><code>mx.cvt.mx rd, rs1, rs2</code></h3>
+      <p>Chuyển hai số FP32 thành hai nibble FP4 dùng scale S[s]: rs1 vào nibble 2p, rs2 vào nibble 2p+1, các nibble khác của rd giữ nguyên. Gọi 4 lần với p = 0..3 để đầy một word 8 phần tử.</p></div>
+    <div class="card sm"><h3 class="violet"><code>mx.cvt.f32 rd, rs1</code></h3>
+      <p>Giải mã ngược: lấy phần tử thứ e (0..7) của word rs1, nhân 2<sup>S[s]−127</sup> thành FP32. Chính xác, trừ khi vượt miền exponent FP32. Scale <code>0xFF</code> cho NaN <code>0x7FC00000</code>.</p></div>
+    <div class="card sm"><h3 class="violet"><code>mx.amax rd, rs1, rs2</code></h3>
+      <p>Lấy trường exponent (bit 30:23, bỏ dấu) của hai số FP32 và giữ giá trị lớn nhất cùng với rd[7:0]. Phần mềm khởi tạo rd = 0, gọi 16 lần cho 32 phần tử. Zero và subnormal cho 0, Inf/NaN cho 255.</p></div>
+  </div>
+  <p class="note" style="margin-top:14px"><code>mx.dot</code>, <code>mx.cvt.mx</code>, <code>mx.amax</code> dùng rd vừa là nguồn vừa là đích nên regfile có thêm cổng đọc thứ 3 và đường forward C.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>13 / 26</span></div>
+</section>
+
+<!-- ============ 14. GIẢI THÍCH: SCALE ============ -->
+<section class="slide">
+  <div class="kicker">09 · Lệnh MXFP4 — giải thích (2/2)</div>
+  <h2>Nhóm lệnh scale và load/store scale</h2>
+  <div class="grid g3" style="gap:14px">
+    <div class="card sm"><h3 class="amber"><code>mx.sscale rs1</code></h3>
+      <p>E = rs1[7:0] (max exponent). Nếu E = 255 thì S = <code>0xFF</code> (block NaN), ngược lại <code>S = (E ≤ 2) ? 0 : E − 2</code>, ghi vào S[s]. Không ghi GPR.</p></div>
+    <div class="card sm"><h3 class="amber"><code>mx.sget rd</code> / <code>mx.sset rs1</code></h3>
+      <p><code>sget</code> đọc S[s] ra GPR. <code>sset</code> ghi thô rs1[7:0] vào S[s], dùng đặt scale bằng tay hoặc phục hồi scale đã lưu.</p></div>
+    <div class="card sm"><h3 class="teal"><code>mx.lds</code> / <code>mx.sts</code></h3>
+      <p><code>lds</code> nạp 1 byte từ bộ nhớ vào S[s], không qua GPR. <code>sts</code> lưu S[s] ra 1 byte. Dùng đường byte-lane của <code>lbu</code>/<code>sb</code> có sẵn (funct3 = 100 và 000).</p></div>
+  </div>
+  <div class="grid g2" style="gap:16px;margin-top:16px">
+    <div class="card sm"><h3>Scale register file</h3>
+      <ul class="sm"><li>8 thanh ghi × 8 bit, S0..S7, reset 127 (×1)</li><li>Chọn scale bằng chỉ số tường minh 3 bit, không có scale &quot;hiện hành&quot; ngầm</li><li>Mọi lệnh đọc scale đọc ở tầng M, ghi ở tầng W</li></ul></div>
+    <div class="card sm"><h3>Vì sao có lệnh riêng</h3>
+      <ul class="sm"><li><code>lw/sw</code> không chạm được scale file</li><li>Scale tách khỏi GPR nên tích vô hướng dùng được 2 scale (A, B) mà không tốn thanh ghi x</li><li>Layout: scale block b ở <code>S + b</code>, mỗi block 1 byte</li></ul></div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>14 / 26</span></div>
+</section>
+
+<!-- ============ 15. CẤU TRÚC LỆNH custom-0 ============ -->
+<section class="slide">
+  <div class="kicker">10 · Cấu trúc lệnh</div>
+  <h2>Cấu trúc lệnh custom-0 (R-type, opcode 0x0B)</h2>
+  <div class="bf" data-f="funct7|7|b|31:25;rs2|5|e|24:20;rs1|5|e|19:15;funct3|3|c|14:12;rd|5|a|11:7;opcode 0001011|7|d|6:0" style="margin-bottom:14px"></div>
+  <p class="note" style="margin-bottom:14px">funct3 chọn lệnh. rd vừa là accumulator (đọc) vừa là đích (ghi). funct7 mang chỉ số scale và các trường phụ, bit dự trữ phải bằng 0.</p>
+  <table style="font-size:16px">
+    <tr><th style="width:23%">Lệnh</th><th style="width:44%">funct7 [6:0]</th><th>Trường</th></tr>
+    <tr><td class="m violet">mx.dot</td><td><div class="bf" data-f="0|1|z|6;Sb|3|b|5:3;Sa|3|a|2:0"></div></td><td class="note">Sa, Sb: chỉ số hai scale (A, B)</td></tr>
+    <tr><td class="m violet">mx.cvt.mx</td><td><div class="bf" data-f="00|2|z|6:5;s|3|a|4:2;p|2|c|1:0"></div></td><td class="note">s: scale · p: cặp nibble (0..3)</td></tr>
+    <tr><td class="m violet">mx.cvt.f32</td><td><div class="bf" data-f="0|1|z|6;s|3|a|5:3;e|3|c|2:0"></div></td><td class="note">s: scale · e: phần tử (0..7) · rs2 bỏ qua</td></tr>
+    <tr><td class="m violet">mx.amax</td><td><div class="bf" data-f="0000000|7|z|6:0"></div></td><td class="note">không dùng funct7</td></tr>
+    <tr><td class="m amber">sscale / sget / sset</td><td><div class="bf" data-f="0000|4|z|6:3;s|3|a|2:0"></div></td><td class="note">s: scale (sscale, sset đọc rs1; sget ghi rd)</td></tr>
+  </table>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>15 / 26</span></div>
+</section>
+
+<!-- ============ 16. custom-1 + VÍ DỤ ============ -->
+<section class="slide">
+  <div class="kicker">10 · Cấu trúc lệnh</div>
+  <h2>Cấu trúc custom-1 (0x2B) và ví dụ mã hóa</h2>
+  <p class="note" style="margin-bottom:2px"><b class="teal">mx.lds s, imm(rs1)</b>: I-type, funct3 = 100, <code>instr[9:7]</code> = chỉ số s, <code>instr[11:10]</code> phải = 0</p>
+  <div class="bf" data-f="imm[11:0]|12|e|31:20;rs1|5|e|19:15;100|3|c|14:12;0 0|2|z|11:10;s|3|a|9:7;0101011|7|d|6:0"></div>
+  <p class="note" style="margin:10px 0 2px"><b class="teal">mx.sts s, imm(rs1)</b>: S-type, funct3 = 000, <code>instr[22:20]</code> = chỉ số s, <code>instr[24:23]</code> phải = 0. Dữ liệu ghi là S[s], không phải rs2.</p>
+  <div class="bf" data-f="imm[11:5]|7|e|31:25;0 0|2|z|24:23;s|3|a|22:20;rs1|5|e|19:15;000|3|c|14:12;imm[4:0]|5|e|11:7;0101011|7|d|6:0"></div>
+  <h3 style="margin-top:16px" class="violet">Ví dụ: <code>mx.dot a0, a1, a2</code> với Sa = 2, Sb = 5</h3>
+  <div class="bf" data-f="0101010|7|b|funct7 = {0, Sb=101, Sa=010};01100|5|e|rs2 = a2 (x12);01011|5|e|rs1 = a1 (x11);000|3|c|dot;01010|5|a|rd = a0 (x10);0001011|7|d|custom-0"></div>
+  <div class="grid g2" style="gap:18px;margin-top:6px">
+    <div class="card sm" style="padding:12px 16px"><p>Mã máy: <b class="teal mono" style="font-size:24px">0x54C5850B</b><br><span class="note">đã kiểm bằng script, khớp macro mẫu</span></p></div>
+    <pre class="code" style="font-size:13.5px;padding:10px 14px"><span class="c">// mxfp4.h: không cần sửa GCC/binutils</span>
+<span class="k">#define</span> MX_DOT(acc,a,b,sa,sb) \
+ asm volatile(<span class="s">".insn r 0x0b, 0, %3, %0, %1, %2"</span> \
+  : <span class="s">"+r"</span>(acc) : <span class="s">"r"</span>(a),<span class="s">"r"</span>(b),<span class="s">"i"</span>((sa)|((sb)&lt;&lt;3)))</pre>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>16 / 26</span></div>
+</section>
+
+<!-- ============ 17. FP32 → MXFP4 ============ -->
+<section class="slide">
+  <div class="kicker">11 · Chuyển đổi</div>
+  <h2>Đổi FP32 sang MXFP4: 4 bước</h2>
+  <div class="flow" style="margin-bottom:14px">
+    <div class="b"><b class="teal">① Max exponent</b><br><code>mx.amax</code> ×16<br><span class="note">exp = bit 30:23 của mỗi số, lấy max</span></div><div class="ar">→</div>
+    <div class="b"><b class="amber">② Chọn scale</b><br><code>mx.sscale</code><br><span class="note">S = E − 2 (kẹp 0..254, E=255 → 0xFF)</span></div><div class="ar">→</div>
+    <div class="b"><b class="violet">③ Chia scale</b><br>v = x · 2<sup>127−S</sup><br><span class="note">chính xác, chỉ trừ exponent</span></div><div class="ar">→</div>
+    <div class="b"><b class="rose">④ Làm tròn</b><br><code>mx.cvt.mx</code> ×16<br><span class="note">RNE về lưới E2M1, saturate ±6</span></div>
+  </div>
+  <div class="grid" style="grid-template-columns:1.55fr 1fr;gap:18px">
+    <div>
+      <p class="note" style="margin-bottom:4px">Ví dụ 8 phần tử: max |x| = 1,975 có exp = 127 → S = 125 (scale 2<sup>−2</sup> = 0,25)</p>
+      <table style="font-size:15.5px">
+        <tr><th>x (FP32)</th><th>v = x / 0,25</th><th>lưới gần nhất</th><th>nibble</th><th>giải mã</th></tr>
+        <tr><td class="m">0,2</td><td class="m">0,8</td><td>1 (0,75 là điểm giữa)</td><td class="m">0010</td><td class="m">0,25</td></tr>
+        <tr><td class="m">−0,625</td><td class="m">−2,5</td><td>hòa 2 và 3 → chẵn: 2</td><td class="m">1100</td><td class="m">−0,5</td></tr>
+        <tr><td class="m">0,025</td><td class="m">0,1</td><td>0</td><td class="m">0000</td><td class="m">0</td></tr>
+        <tr><td class="m">1,25</td><td class="m">5,0</td><td>hòa 4 và 6 → chẵn: 4</td><td class="m">0110</td><td class="m">1,0</td></tr>
+        <tr><td class="m">0,325</td><td class="m">1,3</td><td>1,5</td><td class="m">0011</td><td class="m">0,375</td></tr>
+        <tr><td class="m">−0,0825</td><td class="m">−0,33</td><td>−0,5 (0,25 là điểm giữa)</td><td class="m">1001</td><td class="m">−0,125</td></tr>
+        <tr><td class="m">1,975</td><td class="m">7,9</td><td>vượt 6 → <b class="rose">saturate</b></td><td class="m">0111</td><td class="m">1,5</td></tr>
+        <tr><td class="m">0,0</td><td class="m">0</td><td>0</td><td class="m">0000</td><td class="m">0</td></tr>
+      </table>
+    </div>
+    <div class="card sm">
+      <h3 class="violet">Kết quả đóng gói</h3>
+      <p>Phần tử 0..7 → nibble <code>2 C 0 6 3 9 7 0</code></p>
+      <p>Word = <b class="teal mono">0x079360C2</b> (phần tử 0 ở nibble thấp nhất)</p>
+      <p class="note" style="margin-top:6px">Giá trị lấy từ golden model, đã chạy lại. Phần tử lớn nhất 1,975 bị saturate về 1,5: đặc tính của luật chọn scale OCP với emax = 2.</p>
+      <h3 class="amber" style="margin-top:12px">Chiều ngược lại</h3>
+      <p><code>mx.cvt.f32</code>: nibble × 2<sup>S−127</sup>. Ví dụ phần tử 1: <code>1100</code> → −0,5 = <code>0xBF000000</code>.</p>
+    </div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>17 / 26</span></div>
+</section>
+
+<!-- ============ 18. QUANTIZE KERNEL ============ -->
+<section class="slide">
+  <div class="kicker">12 · Quantize</div>
+  <h2>Quantize một block 32 phần tử</h2>
+  <div class="flow" style="margin-bottom:14px">
+    <div class="b"><code>mx.amax</code> × 16<br><span class="note">32 FP32 → max exp</span></div><div class="ar">→</div>
+    <div class="b"><code>mx.sscale</code><br><span class="note">ghi S0</span></div><div class="ar">→</div>
+    <div class="b"><code>mx.cvt.mx</code> × 16<br><span class="note">4 word payload</span></div><div class="ar">→</div>
+    <div class="b"><code>sw</code> × 4<br><span class="note">payload ra bộ nhớ</span></div><div class="ar">→</div>
+    <div class="b"><code>mx.sts</code><br><span class="note">1 byte scale</span></div>
+  </div>
+  <div class="grid" style="grid-template-columns:1.25fr 1fr;gap:18px">
+<pre class="code" style="font-size:14px"><span class="c">// mxfp4.h: mx_quantize_block</span>
+uint32_t m = 0;
+<span class="k">for</span> (<span class="k">int</span> i = 0; i &lt; 32; i += 2)
+    MX_AMAX(m, x[i], x[i+1]);
+MX_SSCALE(<span class="n">0</span>, m);
+<span class="k">for</span> (<span class="k">int</span> k = 0; k &lt; 4; k++) {
+    <span class="k">const</span> uint32_t *p = x + 8*k;  uint32_t w = 0;
+    MX_CVT_MX(w, p[0], p[1], <span class="n">0</span>, <span class="n">0</span>);
+    MX_CVT_MX(w, p[2], p[3], <span class="n">0</span>, <span class="n">1</span>);
+    MX_CVT_MX(w, p[4], p[5], <span class="n">0</span>, <span class="n">2</span>);
+    MX_CVT_MX(w, p[6], p[7], <span class="n">0</span>, <span class="n">3</span>);
+    dst-&gt;w[k] = w;
+}
+MX_STS(<span class="n">0</span>, scale_dst, <span class="n">0</span>);</pre>
+    <div>
+      <div class="card sm" style="margin-bottom:12px"><h3 class="teal">Đo trên CPU (1024 phần tử, 32 block)</h3>
+        <table style="font-size:16px"><tr><td>Lệnh MX</td><td class="m">8.186 chu kỳ</td></tr><tr><td>C thuần RV32I</td><td class="m">112.260 chu kỳ</td></tr><tr><td><b>Tăng tốc</b></td><td class="m teal"><b>13,7×</b></td></tr></table>
+        <p class="note" style="margin-top:6px">≈ 8 chu kỳ/phần tử, bị chặn bởi load và branch của vòng lặp, chưa unroll.</p></div>
+      <div class="card sm"><h3 class="amber">Lưu ý</h3><ul class="sm"><li>Payload phải căn 16 byte: <code>dmem</code> bỏ qua <code>addr[1:0]</code> của <code>lw/sw</code>, lệch sẽ sai mà không báo lỗi</li><li>Header dùng <code>aligned(16)</code> + <code>_Static_assert</code></li></ul></div>
+    </div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>18 / 26</span></div>
+</section>
+
+<!-- ============ 19. TÍNH TOÁN 2 SỐ MXFP4 ============ -->
+<section class="slide">
+  <div class="kicker">13 · Tính toán giữa hai số MXFP4</div>
+  <h2>Nhân hai phần tử MXFP4</h2>
+  <div class="grid" style="grid-template-columns:1fr 1.1fr;gap:22px">
+    <div>
+      <p style="margin-bottom:8px">Hai phần tử a<sub>i</sub> = P<sub>i</sub>·2<sup>Sa−127</sup> và b<sub>i</sub> = Q<sub>i</sub>·2<sup>Sb−127</sup>:</p>
+      <div class="card" style="text-align:center;padding:14px"><span style="font-family:var(--mono);font-size:22px">a<sub>i</sub>·b<sub>i</sub> = <span class="teal">(P<sub>i</sub>·Q<sub>i</sub>)</span> · <span class="amber">2<sup>Sa+Sb−254</sup></span></span></div>
+      <ul class="sm" style="margin-top:12px">
+        <li><b>Phần định trị:</b> P, Q thuộc {0, .5, 1, 1.5, 2, 3, 4, 6}. Đổi sang đơn vị 0,5 thành số nguyên {0,1,2,3,4,6,8,12}, nên P·Q là số nguyên theo đơn vị 0,25 (tối đa 144).</li>
+        <li><b>Dấu:</b> sign(P) XOR sign(Q).</li>
+        <li><b>Phần scale:</b> không nhân từng phần tử. Cộng exponent <code>Sa + Sb</code> một lần cho cả 8 phần tử.</li>
+        <li>Tổng 8 tích: <code>T</code> số nguyên có dấu, |T| ≤ 1152, vừa 12 bit.</li>
+      </ul>
+    </div>
+    <div>
+      <p class="note" style="margin-bottom:4px">Bảng P × Q (giá trị thực, chưa nhân scale)</p>
+      <table id="mt" style="font-size:15px;text-align:center"></table>
+      <p class="note" style="margin-top:8px">Trong RTL: mã E2M1 đổi sang số nguyên (<code>half_units</code>: 0,1,2,3,4,6,8,12), nhân hai số 4 bit, cộng/trừ theo dấu vào <code>T</code>. Không cần bộ nhân FP.</p>
+    </div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>19 / 26</span></div>
+</section>
+
+<!-- ============ 20. VÍ DỤ mx.dot ============ -->
+<section class="slide">
+  <div class="kicker">13 · Tính toán giữa hai số MXFP4</div>
+  <h2>Ví dụ <code style="font-size:.8em">mx.dot</code> từng bước</h2>
+  <div class="grid" style="grid-template-columns:1fr 1fr;gap:20px;margin-bottom:14px">
+    <div class="card sm" style="line-height:1.9"><div><b class="teal">A</b> = <code>0x76543210</code> → 0, 0,5, 1, 1,5, 2, 3, 4, 6 · Sa = 125</div><div><b class="violet">B</b> = <code>0x11111111</code> → 8 phần tử đều 0,5 · Sb = 128</div><div><b class="amber">acc</b> = 1,0 (<code>0x3F800000</code>) · scale ×2<sup>Sa−127</sup> = ×0,25 và ×2<sup>Sb−127</sup> = ×2</div></div>
+    <div class="card sm"><b>Kết quả mong đợi:</b> Σ A·B = 0,5 × (0+0,5+1+1,5+2+3+4+6) = 9, nhân 2<sup>125+128−254</sup> = 0,5 → 4,5<br><b class="teal">acc + 4,5 = 1,0 + 4,5 = 5,5</b> (tương đương T = 36 theo đơn vị 0,25: 36 · 2<sup>−3</sup>)</div>
+  </div>
+  <div class="flow">
+    <div class="b"><b>E</b><br>8 tích theo đơn vị 0,25: 0,1,2,3,4,6,8,12 × 1<br><b class="teal">T = 36</b></div><div class="ar">→</div>
+    <div class="b"><b>M</b><br>đọc Sa, Sb, cộng exponent: 125+128−256 = <b>−3</b></div><div class="ar">→</div>
+    <div class="b"><b>X1</b><br>căn lề 36·2<sup>−3</sup> = 4,5 với acc = 1,0</div><div class="ar">→</div>
+    <div class="b"><b>X2</b><br>cộng chính xác: 5,5<br>tìm bit cao nhất</div><div class="ar">→</div>
+    <div class="b"><b>X3</b><br>RNE một lần, pack<br><b class="teal mono">0x40B00000</b></div>
+  </div>
+  <p style="margin-top:16px">Kết quả <b class="teal mono">0x40B00000</b> = 5,5 khớp golden model. Vì T là số nguyên chính xác và chỉ làm tròn ở cuối, mỗi lệnh <code>mx.dot</code> có <b>một</b> sai số làm tròn FP32, không tích lũy theo từng phần tử.</p>
+  <p class="note" style="margin-top:8px">Đặc biệt: Sa hoặc Sb = <code>0xFF</code> → NaN canonical <code>0x7FC00000</code> · acc là NaN → NaN · acc là Inf → giữ Inf · tràn → ±Inf · hỗ trợ đầy đủ subnormal.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>20 / 26</span></div>
+</section>
+
+<!-- ============ 21. MATMUL ============ -->
+<section class="slide">
+  <div class="kicker">14 · Nhân ma trận</div>
+  <h2>Nhân ma trận MXFP4: C = A · B</h2>
+  <div class="grid" style="grid-template-columns:1fr 1.1fr;gap:20px">
+    <div>
+      <ul class="sm">
+        <li>A: activation <b>8 × 64</b>, quantize theo hàng, block 32 dọc K</li>
+        <li>B: weight <b>64 × 8</b>, lưu chuyển vị Bᵗ, quantize theo cột</li>
+        <li>Mỗi ô C[i][j] = 2 block × 4 lệnh <code>mx.dot</code> = 8 lệnh, chuỗi phụ thuộc trên acc FP32</li>
+        <li>Tổng: 64 ô × 8 = <b>512 lệnh mx.dot</b>, 4.096 phép nhân-cộng</li>
+        <li>Mỗi block: <code>mx.lds</code> nạp scale A vào S0 và scale B vào S1, không qua GPR</li>
+        <li>Đối chứng: C thuần số nguyên trên cùng payload, cùng cấu trúc làm tròn nên khớp bit</li>
+        <li>Dữ liệu: Gauss, mỗi hàng/khối K một mức scale, seed 20261215</li>
+      </ul>
+    </div>
+    <pre class="code" style="font-size:14px"><span class="c">// mx_matmul.c (rút gọn)</span>
+mx_quantize(in_a,  pay_a,  sc_a,  M*KB);
+mx_quantize(in_bt, pay_bt, sc_bt, N*KB);
+
+<span class="k">for</span> (i = 0; i &lt; M; i++)
+  <span class="k">for</span> (j = 0; j &lt; N; j++)
+    c_mx[i*N+j] = mx_dot_vec(
+        pay_a  + i*KB, sc_a  + i*KB,
+        pay_bt + j*KB, sc_bt + j*KB, KB);
+
+<span class="c">// mx_dot_vec, mỗi block:</span>
+MX_LDS(<span class="n">0</span>, sa + i, <span class="n">0</span>);  MX_LDS(<span class="n">1</span>, sb + i, <span class="n">0</span>);
+MX_DOT(acc, a0, b0, <span class="n">0</span>, <span class="n">1</span>);  <span class="c">// × 4 word</span></pre>
+  </div>
+  <div class="grid g3" style="margin-top:14px">
+    <div class="stat"><div class="n teal">64 / 64</div><div class="l">ô C khớp golden từng bit (cả đường MX lẫn C thuần)</div></div>
+    <div class="stat"><div class="n amber">2,58%</div><div class="l">sai số lượng tử hóa 4 bit trung bình (tối đa 7,65%) so với FP32, tính theo Σ|a·b|</div></div>
+    <div class="stat"><div class="n violet">5.401 vs 684.099</div><div class="l">chu kỳ matmul: MX và C thuần RV32I</div></div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>21 / 26</span></div>
+</section>
+
+<!-- ============ 22. MÔI TRƯỜNG TEST ============ -->
+<section class="slide">
+  <div class="kicker">15 · Môi trường test</div>
+  <h2>Môi trường test</h2>
+  <table style="font-size:16px">
+    <tr><th style="width:20%">Thành phần</th><th style="width:40%">Công cụ</th><th>Ghi chú</th></tr>
+    <tr><td><b>Mô phỏng RTL</b></td><td>Vivado xsim 2024.1 (<code>sim/run_sim.sh</code>) · Questa Intel FPGA 2021.2 · iverilog 12.0 (<code>mx/sim/run_iverilog.sh</code>)</td><td><code>SIM=questa</code> với <code>run_iverilog.sh</code>; <code>run_instr.sh [questa|xsim]</code></td></tr>
+    <tr><td><b>Biên dịch C/asm</b></td><td><code>riscv64-unknown-elf-gcc</code>, <code>-march=rv32i -mabi=ilp32 -O2</code>, <code>crt0.S</code>, <code>link.ld</code>, <code>.insn</code></td><td>Không sửa GCC/binutils. Bản 13.2.0 khi phát triển, 12.2.0 (Xilinx) trên máy này</td></tr>
+    <tr><td><b>Golden model</b></td><td>Python 3.13, <code>fractions.Fraction</code>, <code>unittest</code></td><td>Tính chính xác, không sai số ngoài ý muốn</td></tr>
+    <tr><td><b>Tổng hợp / timing</b></td><td>Quartus 24.1std Lite, Cyclone IV E <code>EP4CE115F29C7</code> (DE2-115) · Vivado (Artix-7 <code>xc7a100t</code>, chỉ lõi)</td><td>SDC: <code>create_clock -period 20</code> + <code>derive_clock_uncertainty</code>, góc Slow 1200 mV 85°C</td></tr>
+    <tr><td><b>Chạy trên CPU</b></td><td><code>top</code> = riscv_32i + imem + dmem; testbench <code>tb_mx_cpu.sv</code>, <code>tb_coremark.sv</code></td><td>Bản đồ: imem <code>0x0</code> · dmem <code>0x10000</code> · ra ký tự <code>0x10000000</code> · mã thoát <code>0x10000004</code> · bộ đếm chu kỳ <code>0x10000008</code></td></tr>
+  </table>
+  <p class="note" style="margin-top:12px"><code>tb_mx_cpu</code> kiểm bất biến mỗi chu kỳ: không có <code>StallF &amp; PCSrcE</code>; forward từ M không lấy từ load/MX; <code>lw/sw</code> không lệch căn lề; mỗi kết quả MX ghi đúng một lần đúng rd; không hai nguồn ghi W cùng chu kỳ; <code>illegal_seen</code> đúng kỳ vọng.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>22 / 26</span></div>
+</section>
+
+<!-- ============ 23. CÁC BƯỚC TEST ============ -->
+<section class="slide">
+  <div class="kicker">16 · Các bước test</div>
+  <h2>Các bước test</h2>
+  <div class="grid g2" style="gap:10px 26px">
+    <div class="step"><div class="no">1</div><div><b>Golden model tự kiểm</b><br><code>python3 mx/golden/test_mxfp4.py</code><br><span class="note">42 test: bảng E2M1, hòa RNE, saturate, subnormal, NaN, dot</span></div></div>
+    <div class="step"><div class="no">2</div><div><b>Sinh vector</b><br><code>python3 mx/golden/gen_vectors.py</code><br><span class="note">seed 20261214, 5 file <code>.hex</code>, 17.844 lệnh (dot, cvt, amax, sscale…)</span></div></div>
+    <div class="step"><div class="no">3</div><div><b>Unit test khối MX</b><br><code>tb_mxfp4_unit.sv</code><br><span class="note">34.664 kết quả khớp bit-exact, 2 lượt: back-to-back, rồi hoán vị + bong bóng</span></div></div>
+    <div class="step"><div class="no">4</div><div><b>Chương trình tự kiểm trên CPU</b><br><code>gen_p3/p4/p6_tests.py</code> → <code>build.sh</code> → <code>run_iverilog.sh</code><br><span class="note">p3_func (314 CHK), p3_illegal (50), p4_func (63), p4_illegal (71)</span></div></div>
+    <div class="step"><div class="no">5</div><div><b>Hazard và ngẫu nhiên</b><br><code>mx/sim/run_p6.sh</code><br><span class="note">21 chương trình p6_hazard (1.335 CHK), p6_rand_1..8 có mô hình tham chiếu Python</span></div></div>
+    <div class="step"><div class="no">6</div><div><b>Hồi quy RV32I</b><br><code>run_instr.sh</code> 37/37, <code>test_isa.c</code> 27/27, CoreMark 10 vòng<br><span class="note">CoreMark: CRC khớp, 10.846.150 chu kỳ, y hệt baseline (log Phase 6)</span></div></div>
+    <div class="step"><div class="no">7</div><div><b>Mutation testing</b><br><code>mutate_cpu.py</code>, <code>mutate_p5.py</code>, <code>mutate_p6.py</code><br><span class="note">53 mutant CPU: 51 bị bắt, 2 tương đương. 18 mutant kernel: 17 bị bắt</span></div></div>
+    <div class="step"><div class="no">8</div><div><b>Kernel, matmul, timing</b><br><code>run_p5.sh</code>, <code>run_matmul.sh</code>, Quartus STA<br><span class="note">đo chu kỳ, so golden, đo slack/LE/FF</span></div></div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>23 / 26</span></div>
+</section>
+
+<!-- ============ 24. KẾT QUẢ ============ -->
+<section class="slide">
+  <div class="kicker">17 · Kết quả</div>
+  <h2>Kết quả kiểm tra và hiệu năng</h2>
+  <div class="grid g4" style="margin-bottom:16px">
+    <div class="stat"><div class="n green">42 / 42</div><div class="l">test golden model</div></div>
+    <div class="stat"><div class="n green">37 / 37</div><div class="l">lệnh RV32I, mỗi lệnh một test (+ test_isa 27/27)</div></div>
+    <div class="stat"><div class="n green">0,9255</div><div class="l">CoreMark/MHz, CPI 1,426, CRC khớp</div></div>
+    <div class="stat"><div class="n green">64 / 64</div><div class="l">ô matmul khớp golden</div></div>
+  </div>
+  <table style="font-size:16.5px">
+    <tr><th>Kernel (1 CPU, đếm chu kỳ ở 0x10000008)</th><th>Lệnh MX</th><th>C thuần RV32I</th><th>Tăng tốc</th></tr>
+    <tr><td>Quantize 1 vector, 1.024 phần tử</td><td class="m">8.186</td><td class="m">112.260</td><td class="m teal"><b>13,7×</b></td></tr>
+    <tr><td>Tích vô hướng 1.024 phần tử, vs C số nguyên tối ưu (bit-exact)</td><td class="m">1.259</td><td class="m">148.151</td><td class="m teal"><b>117,7×</b></td></tr>
+    <tr><td>Tích vô hướng, vs C &quot;ngây thơ&quot; (float mềm, lệch 6 ulp)</td><td class="m">1.259</td><td class="m">991.989</td><td class="m teal"><b>788×</b></td></tr>
+    <tr><td>Matmul 8×64 · 64×8 (chỉ phần nhân, đã có payload)</td><td class="m">5.401</td><td class="m">684.099</td><td class="m teal"><b>126,7×</b></td></tr>
+    <tr><td>Matmul gồm cả quantize A và B</td><td class="m">13.608</td><td class="m">684.099</td><td class="m teal"><b>50,3×</b></td></tr>
+  </table>
+  <p class="note" style="margin-top:10px">Các số chu kỳ ở bảng do tôi chạy lại trên RTL hiện tại (kiến trúc B, Vivado xsim, GCC 12.2). Số Phase 5 trong <code>MXFP4_ISA.md</code> (7.354 chu kỳ quantize, 875 chu kỳ dot) đo trên bản MX 2 tầng, nên khác số ở đây. C thuần dùng libgcc soft-float vì RV32I không có FPU. <code>test_isa</code> chạy 2.268 chu kỳ ở máy này (tài liệu ghi 2.213 với GCC 13.2). CoreMark lấy từ log Phase 6, không chạy lại.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>24 / 26</span></div>
+</section>
+
+<!-- ============ 25. TÀI NGUYÊN + TIMING ============ -->
+<section class="slide">
+  <div class="kicker">17 · Kết quả</div>
+  <h2>Tài nguyên và timing (Quartus, Cyclone IV)</h2>
+  <div class="grid" style="grid-template-columns:1.15fr 1fr;gap:22px">
+    <div>
+      <table style="font-size:16.5px">
+        <tr><th></th><th>Baseline</th><th>MX 2 tầng</th><th>MX Arch B</th></tr>
+        <tr><td>Setup slack (20 ns)</td><td class="m">+1,546 ns</td><td class="m rose">−31,167 ns</td><td class="m green"><b>+1,069 ns</b></td></tr>
+        <tr><td>LE</td><td class="m">~3.000</td><td class="m">6.775</td><td class="m">6.813</td></tr>
+        <tr><td>Thanh ghi</td><td class="m">1.499</td><td class="m">1.843</td><td class="m">2.049</td></tr>
+        <tr><td>Fmax ước tính</td><td class="m">~54,2 MHz</td><td class="m">không đạt 50 MHz</td><td class="m">~52,8 MHz</td></tr>
+      </table>
+      <div style="margin-top:16px">
+        <div class="note" style="margin-bottom:6px">Setup slack (ns), thang tuyến tính</div>
+        <div style="display:grid;grid-template-columns:110px 1fr 70px;gap:6px 10px;align-items:center;font-size:14px;font-family:var(--mono)">
+          <span>Phase 4</span><div style="height:20px;background:#10192f;border-radius:4px;position:relative"><div style="position:absolute;right:0;top:0;height:100%;width:100%;background:var(--rose);border-radius:4px"></div></div><span class="rose">−31,2</span>
+          <span>Baseline</span><div style="height:20px;background:#10192f;border-radius:4px"><div style="height:100%;width:4.9%;background:var(--teal);border-radius:4px"></div></div><span class="teal">+1,5</span>
+          <span>Arch B</span><div style="height:20px;background:#10192f;border-radius:4px"><div style="height:100%;width:3.4%;background:var(--green);border-radius:4px"></div></div><span class="green">+1,1</span>
+        </div>
+      </div>
+    </div>
+    <div class="card sm">
+      <h3 class="amber">Đọc kết quả</h3>
+      <ul class="sm">
+        <li>Chia khối MX từ 2 lên 5 tầng đưa slack từ −31 ns về +1,07 ns, kém baseline ~0,48 ns</li>
+        <li>Đường tới hạn Arch B nằm trong tầng X3 (chuẩn hóa, cộng làm tròn 25 bit): 18,77 ns, 16 mức logic, không nằm ở logic hazard/forward của CPU</li>
+        <li>Chi phí: +~3.800 LE, +550 thanh ghi so với baseline</li>
+        <li>Vivado baseline (chỉ lõi): 1.529 LUT, 1.595 FF, 0 DSP, WNS +2,459 ns, ~0,10 W</li>
+      </ul>
+      <p class="note" style="margin-top:8px">Mới đo góc Slow 85°C và chưa nạp kit thật. Chưa có Vivado và công suất cho bản MX.</p>
+    </div>
+  </div>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>25 / 26</span></div>
+</section>
+
+<!-- ============ 26. KẾT LUẬN ============ -->
+<section class="slide">
+  <div class="kicker">18 · Kết luận</div>
+  <h2>Kết luận và việc còn lại</h2>
+  <div class="grid g2" style="gap:20px">
+    <div class="card"><h3 class="green">Đã hoàn thành</h3>
+      <ul class="sm">
+        <li>Lõi RV32I 5 tầng đạt chỉ tiêu: 0,9255 CoreMark/MHz, ~1.500 LUT (Vivado), slack dương ở 50 MHz</li>
+        <li>9 lệnh MXFP4 với hardware tự chọn scale, dot 8 phần tử một lần làm tròn</li>
+        <li>Khối MX 5 tầng kèm hazard đầy đủ, timing đạt ở 20 ns (STA)</li>
+        <li>Bit-exact với golden trên 34.664 kết quả, hazard/random/mutation đều qua</li>
+        <li>Matmul MXFP4 nhanh 50× (gồm quantize) đến 127× so với RV32I thuần</li>
+      </ul></div>
+    <div class="card"><h3 class="amber">Còn lại</h3>
+      <ul class="sm">
+        <li>Tổng hợp bản MX bằng Vivado: LUT/FF/Fmax; đo công suất bản MX</li>
+        <li>Kiểm góc Slow 0°C và Fast, nạp thử lên DE2-115</li>
+        <li>Tối ưu: đọc <code>acc</code> trễ để chuỗi <code>mx.dot</code> không stall; write-through cho scale (scoreboard hiện bảo thủ)</li>
+        <li>Unroll vòng quantize để giảm stall load/branch</li>
+        <li>Cập nhật số liệu mới vào <code>MXFP4_ISA.md</code></li>
+      </ul></div>
+  </div>
+  <p style="margin-top:22px;font-size:22px;text-align:center"><b class="teal">MXFP4</b> đem lại ~7,5× giảm bộ nhớ cho tensor, và lệnh custom đưa phép tính đó vào <b class="violet">một lõi RV32I nhỏ trên FPGA</b> với tăng tốc hàng chục đến hàng trăm lần so với phần mềm.</p>
+  <p class="muted" style="margin-top:12px;text-align:center;font-size:19px">Cảm ơn đã lắng nghe. Xin mời đặt câu hỏi.</p>
+  <div class="foot"><span>MXFP4 · RISC-V</span><span>26 / 26</span></div>
+</section>
+
+<div id="bar"></div>
+</div></div>
+<div id="hint">← → / Space: chuyển slide · F: toàn màn hình · Ctrl+P: xuất PDF</div>
+
+<script>
+(function(){
+  // ---- bit fields
+  document.querySelectorAll('.bf[data-f]').forEach(function(el){
+    el.dataset.f.split(';').forEach(function(s){
+      var p=s.split('|'), d=document.createElement('div');
+      d.className='f '+(p[2]||''); d.style.setProperty('--w',p[1]);
+      d.innerHTML=p[0]+(p[3]?'<small>'+p[3]+'</small>':'');
+      el.appendChild(d);
+    });
+  });
+  // ---- MX block diagram (slide 5)
+  var blk=document.getElementById('blk');
+  for(var i=0;i<32;i++){var c=document.createElement('div');c.style.cssText='flex:1;height:44px;border-radius:5px;background:#0f3a3a;border:1px solid #1f8a7d;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;color:#aef5ea';c.textContent='4b';blk.appendChild(c);}
+  var sc=document.createElement('div');sc.style.cssText='flex:4;height:44px;border-radius:5px;background:#4a3410;border:1px solid #a37620;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:14px;color:#ffe3a1;margin-left:10px';sc.textContent='scale 8b';blk.appendChild(sc);
+  // ---- E2M1 bars (slide 6)
+  var vals=[0,0.5,1,1.5,2,3,4,6], gb=document.getElementById('grid-bars');
+  vals.forEach(function(v,i){
+    var w=document.createElement('div');w.style.cssText='flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%';
+    var b=document.createElement('div');b.style.cssText='width:100%;border-radius:5px 5px 0 0;background:linear-gradient(180deg,#2dd4bf,#157a6e);height:'+Math.max(3,v/6*90)+'px';
+    var t=document.createElement('div');t.style.cssText='font-family:var(--mono);font-size:12px;color:#93a3c4;margin-top:3px';t.textContent=i.toString(2).padStart(3,'0');
+    w.appendChild(b);w.appendChild(t);gb.appendChild(w);
+  });
+  // ---- RV32I 37 instr (slide 11)
+  var groups=[
+    ['U-type','#a78bfa',['LUI','AUIPC']],['Jump','#fb7185',['JAL','JALR']],
+    ['Branch','#fbbf24',['BEQ','BNE','BLT','BGE','BLTU','BGEU']],
+    ['Load','#60a5fa',['LB','LH','LW','LBU','LHU']],['Store','#2dd4bf',['SB','SH','SW']],
+    ['ALU immediate','#4ade80',['ADDI','SLTI','SLTIU','XORI','ORI','ANDI','SLLI','SRLI','SRAI']],
+    ['ALU register','#f472b6',['ADD','SUB','SLL','SLT','SLTU','XOR','SRL','SRA','OR','AND']]];
+  var host=document.getElementById('rv37'); host.style.gridTemplateColumns='1fr';
+  groups.forEach(function(g){
+    var row=document.createElement('div');row.style.cssText='display:flex;align-items:center;gap:10px';
+    var lab=document.createElement('div');lab.style.cssText='width:150px;flex:none;font-size:16px;font-weight:700;color:'+g[1];lab.innerHTML=g[0]+' <span style="color:#6b7ba0;font-weight:400">('+g[2].length+')</span>';
+    row.appendChild(lab);
+    g[2].forEach(function(n){var c=document.createElement('span');c.className='mono';c.style.cssText='font-size:15px;padding:5px 11px;border-radius:8px;border:1px solid '+g[1]+'88;background:'+g[1]+'18;color:#e8edf8';c.textContent=n;row.appendChild(c);});
+    host.appendChild(row);
+  });
+  // ---- bảng P×Q (slide 19)
+  var mt=document.getElementById('mt'), V=[0,0.5,1,1.5,2,3,4,6];
+  var h='<tr><th style="text-align:center">P\\Q</th>'+V.map(function(v){return '<th style="text-align:center">'+v+'</th>';}).join('')+'</tr>';
+  V.forEach(function(a){h+='<tr><td class="m" style="text-align:center;color:#2dd4bf">'+a+'</td>'+V.map(function(b){
+    var p=a*b, k=Math.min(1,p/36), bg='rgba(167,139,250,'+(0.05+0.45*k).toFixed(2)+')';
+    return '<td class="m" style="padding:5px 4px;text-align:center;background:'+bg+'">'+p+'</td>';}).join('')+'</tr>';});
+  mt.innerHTML=h;
+  // ---- điều hướng
+  var slides=[].slice.call(document.querySelectorAll('.slide')), cur=0, stage=document.getElementById('stage'), bar=document.getElementById('bar');
+  function show(n){cur=Math.max(0,Math.min(slides.length-1,n));slides.forEach(function(s,i){s.classList.toggle('active',i===cur);});bar.style.width=((cur+1)/slides.length*100)+'%';history.replaceState(null,'','#'+(cur+1));}
+  function fit(){var s=Math.min(innerWidth/1280,innerHeight/720);stage.style.transform='scale('+s+')';}
+  addEventListener('resize',fit);fit();
+  addEventListener('keydown',function(e){
+    if(['ArrowRight','ArrowDown','PageDown',' ','Enter'].indexOf(e.key)>=0){e.preventDefault();show(cur+1);}
+    else if(['ArrowLeft','ArrowUp','PageUp','Backspace'].indexOf(e.key)>=0){e.preventDefault();show(cur-1);}
+    else if(e.key==='Home')show(0); else if(e.key==='End')show(slides.length-1);
+    else if(e.key==='f'||e.key==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}
+  });
+  addEventListener('click',function(e){show(e.clientX>innerWidth/2?cur+1:cur-1);});
+  if(/static/.test(location.search)) document.body.classList.add('static'); else setTimeout(function(){document.getElementById('hint').style.opacity=0;},6000);
+  var start=parseInt((location.hash||'#1').slice(1),10)||1; show(start-1);
+})();
+</script>
+</body>
+</html>
