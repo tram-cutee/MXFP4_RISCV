@@ -28,7 +28,7 @@ module Control_Unit (
     reg [13:0] control_signal;
     assign {RegWriteD, ImmSrcD, ALUSrcAD, ALUSrcBD, MemWriteD, ResultSrcD, BranchD, ALUOpD, JumpD} = control_signal;
 
-    // ===== MXFP4: giai ma custom-0 (opcode 0x0B). Bit du tru khac 0 hoac funct3 = 111 -> illegal (khong tac dung kien truc).
+    // ===== MXFP4: giai ma custom-0 (opcode 0x0B). Bit du tru khac 0 -> illegal (khong tac dung kien truc). MXFP4: funct3 = 111 chi hop le khi funct7 = 0 va rs2 = x0 (mx.fadd), con lai illegal.
     logic MXLegalD, IllegalD, MXWritesGprD, UsesRdSrcRaw, ScaleReadARaw, ScaleReadBRaw, ScaleWriteRaw;
     logic [2:0] ScaleIdxD, ScaleIdxARaw;
     logic [13:0] MXCtrlD;
@@ -45,6 +45,7 @@ module Control_Unit (
                 3'b100: begin MXLegalD = (funct7[6:3] == 4'b0); ScaleWriteRaw = 1'b1; end                                                                 // mx.sscale
                 3'b101: begin MXLegalD = (funct7[6:3] == 4'b0); MXWritesGprD = 1'b1; ScaleReadARaw = 1'b1; end                                            // mx.sget
                 3'b110: begin MXLegalD = (funct7[6:3] == 4'b0); ScaleWriteRaw = 1'b1; end                                                                 // mx.sset
+                3'b111: begin MXLegalD = (funct7 == 7'b0) & (Rs2field == 5'b0); MXWritesGprD = 1'b1; UsesRdSrcRaw = 1'b1; end                       // mx.fadd (rd = rd + rs1, FP32 RNE); rs2 phai la x0
                 default: MXLegalD = 1'b0;
             endcase
         end

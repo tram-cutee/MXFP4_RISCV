@@ -176,3 +176,18 @@ def dot(acc, a, b, sa, sb):
     addend = Fraction(t, 4) * Fraction(2) ** (sa + sb - 254)     # t == 0 -> +0
     total = f32_to_fraction(acc) + addend
     return fraction_to_f32(total, zero_sign=0)   # tong chinh xac = 0 -> +0
+
+
+def fadd(acc, y):
+    """mx.fadd (MXFP4): rd = RNE_FP32(acc + y). NaN -> NaN chuan; Inf + (-Inf) -> NaN chuan; Inf + huu han = Inf;
+    tong chinh xac = 0 -> +0 (cung quy uoc voi mx.dot, KHONG theo IEEE khi (-0) + (-0))."""
+    if f32_is_nan(acc) or f32_is_nan(y):
+        return NAN_CANON
+    ai, yi = f32_is_inf(acc), f32_is_inf(y)
+    if ai and yi:
+        return NAN_CANON if (acc >> 31) != (y >> 31) else acc
+    if ai:
+        return acc
+    if yi:
+        return y
+    return fraction_to_f32(f32_to_fraction(acc) + f32_to_fraction(y), zero_sign=0)

@@ -11,7 +11,7 @@
 // Semantics so hoc khong doi so voi ban 2 tang: cung cac ham, cung thu tu phep tinh, chi chen thanh ghi giua cac tang.
 //
 // Lenh (funct3):  000 mx.dot   001 mx.cvt.mx   010 mx.cvt.f32   011 mx.amax
-//                 100 mx.sscale 101 mx.sget    110 mx.sset      111 khong dung (xu ly o Control_Unit)
+//                 100 mx.sscale 101 mx.sget    110 mx.sset      111 mx.fadd (MXFP4: rd = RNE_FP32(rd + rs1), dung chung X1-X3; tong chinh xac = 0 -> +0)
 // funct7:         dot: [2:0]=Sa [5:3]=Sb | cvt.mx: [1:0]=p [4:2]=s | cvt.f32: [2:0]=e [5:3]=s | khac: [2:0]=s
 //
 // Khoi nay KHONG kiem tra bit du tru va khong giai ma illegal (viec cua Control_Unit). valid = 0 thi
@@ -35,6 +35,7 @@ module mxfp4_unit (
 
     localparam [2:0] OP_DOT = 3'b000, OP_CVT_MX = 3'b001, OP_CVT_F32 = 3'b010, OP_AMAX = 3'b011,
                      OP_SSCALE = 3'b100, OP_SGET = 3'b101, OP_SSET = 3'b110;
+    localparam [2:0] OP_FADD = 3'b111;                         // MXFP4: mx.fadd
     localparam [31:0] NAN_CANON = 32'h7FC00000;
 
     // ======================================================================== ham phu
@@ -206,6 +207,23 @@ module mxfp4_unit (
     wire signed [9:0] n_a_ea = (acc[30:23] == 8'h00) ? ($signed({5'b0, a_top}) - 10'sd149)
                                                       : ($signed({2'b0, acc[30:23]}) - 10'sd127);
 
+    // ---- mx.fadd (MXFP4): toan hang thu hai y = rs1, giai ma giong acc (mantissa chuan hoa, ke ca subnormal)
+    wire        n_y_nan  = (rs1[30:23] == 8'hFF) && (rs1[22:0] != 23'b0);
+    wire        n_y_inf  = (rs1[30:23] == 8'hFF) && (rs1[22:0] == 23'b0);
+    wire        n_y_zero = (rs1[30:23] == 8'h00) && (rs1[22:0] == 23'b0);
+    wire [4:0]  y_top    = msb_index({5'b0, rs1[22:0]});
+    wire [23:0] n_y_man  = (rs1[30:23] == 8'h00) ? ({1'b0, rs1[22:0]} << (5'd23 - y_top)) : {1'b1, rs1[22:0]};
+    wire signed [9:0] n_y_ea = (rs1[30:23] == 8'h00) ? ($signed({5'b0, y_top}) - 10'sd149)
+                                                      : ($signed({2'b0, rs1[30:23]}) - 10'sd127);
+    reg        s1_y_nan, s1_y_inf, s1_y_zero, s1_y_sign;
+    reg [23:0] s1_y_man;
+    reg signed [9:0] s1_y_ea;
+    reg [31:0] s1_y_bits;
+    always @(posedge clk) begin                                 // du lieu, khong can reset (s1_valid va s1_op quyet dinh co dung hay khong)
+        s1_y_nan <= n_y_nan;  s1_y_inf <= n_y_inf;  s1_y_zero <= n_y_zero;  s1_y_sign <= rs1[31];
+        s1_y_man <= n_y_man;  s1_y_ea <= n_y_ea;    s1_y_bits <= rs1;
+    end
+
     // ---- mx.cvt.mx
     wire [37:0] n_x0 = split_f32(rs1);
     wire [37:0] n_x1 = split_f32(rs2);
@@ -291,6 +309,23 @@ module mxfp4_unit (
     wire [31:0] cvt_mx_mask = 32'hFF << {s1_p, 3'b000};
     wire [31:0] cvt_mx_res  = (s1_acc & ~cvt_mx_mask) | ({24'b0, nib1, nib0} << {s1_p, 3'b000});
 
+    // ---- mx.fadd: truong hop dac biet (NaN, Inf, y = 0) co ket qua ngay; con lai y di vao phia "T" cua X1
+    wire m_f_nan = s1_a_nan || s1_y_nan || (s1_a_inf && s1_y_inf && (s1_acc[31] != s1_y_sign));
+    reg        m_f_sp_en;
+    reg [31:0] m_f_sp_res;
+    always @(*) begin
+        m_f_sp_en  = 1'b1;
+        m_f_sp_res = 32'b0;
+        if (m_f_nan)          m_f_sp_res = NAN_CANON;
+        else if (s1_a_inf)    m_f_sp_res = s1_acc;
+        else if (s1_y_inf)    m_f_sp_res = s1_y_bits;
+        else if (s1_y_zero)   m_f_sp_res = s1_a_zero ? 32'b0 : s1_acc;       // y = 0: giu acc; acc = 0 va y = 0 -> +0
+        else                  m_f_sp_en  = 1'b0;
+    end
+    wire        m_ft_neg = (s1_op == OP_FADD) ? s1_y_sign : m_t_neg;                        // toan hang "T" cua X1: y (mx.fadd) hoac tong tich (mx.dot)
+    wire [23:0] m_ft_man = (s1_op == OP_FADD) ? s1_y_man  : m_t_man;
+    wire signed [11:0] m_ft_eb = (s1_op == OP_FADD) ? {{2{s1_y_ea[9]}}, s1_y_ea} : m_eb;
+
     // ---- ket qua som: moi lenh khac dot, va dot o truong hop dac biet
     reg        m_early;
     reg [31:0] m_res;
@@ -299,6 +334,7 @@ module mxfp4_unit (
         m_res   = 32'b0;
         case (s1_op)
             OP_DOT:     begin m_early = m_sp_en; m_res = m_sp_res; end
+            OP_FADD:    begin m_early = m_f_sp_en; m_res = m_f_sp_res; end     // MXFP4: mx.fadd
             OP_CVT_MX:  m_res = cvt_mx_res;
             OP_CVT_F32: m_res = cvt_f32_bits(s1_nib, scale_a);
             OP_AMAX:    m_res = s1_pre;
@@ -323,8 +359,8 @@ module mxfp4_unit (
     end
     always @(posedge clk) begin
         s2_res <= m_res;
-        s2_t_neg <= m_t_neg;  s2_a_sign <= s1_a_sign;  s2_a_zero <= s1_a_zero;
-        s2_t_man <= m_t_man;  s2_a_man <= s1_a_man;    s2_a_ea <= s1_a_ea;   s2_eb <= m_eb;
+        s2_t_neg <= m_ft_neg;  s2_a_sign <= s1_a_sign;  s2_a_zero <= s1_a_zero;     // MXFP4: m_ft_* = m_t_* cho mx.dot, y cho mx.fadd
+        s2_t_man <= m_ft_man;  s2_a_man <= s1_a_man;    s2_a_ea <= s1_a_ea;   s2_eb <= m_ft_eb;
     end
 
     // ======================================================================== tang X1: chon toan hang lon hon, can thang hang

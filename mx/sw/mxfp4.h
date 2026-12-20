@@ -62,6 +62,11 @@ _Static_assert(_Alignof(mx_payload_t) == 16, "mx_payload_t phai can le 16 byte")
 #define MX_SSET(s, val) \
     __asm__ volatile(".insn r 0x0b, 6, %1, x0, %0, x0" : : "r"(val), "i"(s) : "memory")
 
+/* mx.fadd rd, rs1 : rd = RNE_FP32(rd + rs1), phep cong FP32 chinh xac tren bo cong X1-X3 cua khoi MX (funct3 = 111, funct7 = 0, rs2 = x0).
+ * Tong chinh xac bang 0 cho +0; NaN -> NaN chuan 0x7FC00000. Dung de gop cac accumulator ma khong can soft-float. */
+#define MX_FADD(acc, y) \
+    __asm__ volatile(".insn r 0x0b, 7, 0, %0, %1, x0" : "+r"(acc) : "r"(y) : "memory")
+
 /* ---- custom-1 ------------------------------------------------------------------------------------*/
 
 /* mx.lds s, imm(rs1) : S[s] = mem8[rs1 + imm] (zero-extend), khong ghi GPR. Chi so s nam o truong rd (x<s>). */
@@ -74,6 +79,11 @@ _Static_assert(_Alignof(mx_payload_t) == 16, "mx_payload_t phai can le 16 byte")
 
 /* ================================ Kernel dung phan cung ==========================================*/
 
+#ifndef MX_QOPT
+#define MX_QOPT 0
+#endif
+
+#if MX_QOPT == 0
 /* Luong tu hoa 1 block 32 FP32 -> 4 word payload + 1 byte scale. Dung scale index 0 lam cho scratch.
  * Chuoi lenh: amax x16 -> sscale -> cvt.mx x16 -> sts. */
 static inline void mx_quantize_block(const uint32_t *x /* 32 FP32 */, mx_payload_t *dst, uint8_t *scale_dst)
@@ -92,6 +102,59 @@ static inline void mx_quantize_block(const uint32_t *x /* 32 FP32 */, mx_payload
     }
     MX_STS(0, scale_dst, 0);
 }
+
+#else
+/* ---- Luong tu hoa da xep lich (MX_QOPT = 1) -------------------------------------------------------
+ * Cung ket qua bit-exact voi ban tren; chi doi thu tu lenh de tranh stall cua pipeline:
+ *  - tai (lw) truoc lenh dung no 1-2 buoc: tranh load-use stall;
+ *  - amax dung 2 accumulator xen ke (m0, m1): hai amax phu thuoc nhau cach nhau >= 6 slot, khong dinh RAW;
+ *  - cvt.mx xen ke 4 word dich (w0..w3): cung ly do; khong khoi tao w (4 lenh p = 0..3 ghi de du 8 nibble);
+ *  - mx.amax / mx.cvt.mx cach nhau 3 slot (lw, lw, MX) nen lenh GPR o slot +3 la mot lenh MX, khong roi vao xung dot cong ghi.
+ * Thu tu lenh trong ma nguon = thu tu phat (lenh asm volatile co "memory" khong bi doi cho).
+ * Da thu them: tai truoc cac cap cua pass 2 truoc sscale, hoac giu 12 thanh ghi tu pass 1 sang pass 2 - deu cham hon
+ * (compiler doi lai thu tu / tang xung dot cong ghi), nen khong dung. */
+#define MXQ_LD(k)       uint32_t r##k##a = x[2 * (k)], r##k##b = x[2 * (k) + 1]   /* khai bao + tai cap k (phan tu 2k, 2k+1) */
+#define MXQ_AM(m, k)    MX_AMAX(m, r##k##a, r##k##b)
+#define MXQ_CV(w, k, p) MX_CVT_MX(w, r##k##a, r##k##b, 0, p)
+#define MXQ_ST(v, k)   (dst->w[k] = (v))
+
+static inline void mx_quantize_block(const uint32_t *x /* 32 FP32 */, mx_payload_t *dst, uint8_t *scale_dst)
+{
+    uint32_t m0 = 0, m1 = 0;
+    /* pass 1: max exponent cua 32 phan tu = 16 lenh amax (cap k = phan tu 2k, 2k+1) */
+    {
+    MXQ_LD(0);  MXQ_LD(1);  MXQ_AM(m0, 0);
+    MXQ_LD(2);  MXQ_AM(m1, 1);   MXQ_LD(3);  MXQ_AM(m0, 2);
+    MXQ_LD(4);  MXQ_AM(m1, 3);   MXQ_LD(5);  MXQ_AM(m0, 4);
+    MXQ_LD(6);  MXQ_AM(m1, 5);   MXQ_LD(7);  MXQ_AM(m0, 6);
+    MXQ_LD(8);  MXQ_AM(m1, 7);   MXQ_LD(9);  MXQ_AM(m0, 8);
+    MXQ_LD(10); MXQ_AM(m1, 9);   MXQ_LD(11); MXQ_AM(m0, 10);
+    MXQ_LD(12); MXQ_AM(m1, 11);  MXQ_LD(13); MXQ_AM(m0, 12);
+    MXQ_LD(14); MXQ_AM(m1, 13);  MXQ_LD(15); MXQ_AM(m0, 14);
+    MXQ_AM(m1, 15);
+    }
+    /* gop 2 accumulator: m0 = max(m0, m1). exp cua rs la bit [30:23] nen dich m1 len 23. */
+    uint32_t t = m1 << 23;
+    __asm__ volatile(".insn r 0x0b, 3, 0, %0, %1, x0" : "+r"(m0) : "r"(t) : "memory");
+    MX_SSCALE(0, m0);
+    /* pass 2: 32 FP32 -> 4 word payload. Thu tu cvt: p = 0..3, moi p lan luot word 0..3 (cap 4k+p). */
+    uint32_t w0, w1, w2, w3;
+    __asm__ volatile("" : "=r"(w0), "=r"(w1), "=r"(w2), "=r"(w3));   /* khong can gia tri ban dau */
+    {
+    MXQ_LD(0);  MXQ_LD(4);  MXQ_CV(w0, 0, 0);
+    MXQ_LD(8);  MXQ_CV(w1, 4, 0);   MXQ_LD(12); MXQ_CV(w2, 8, 0);
+    MXQ_LD(1);  MXQ_CV(w3, 12, 0);  MXQ_LD(5);  MXQ_CV(w0, 1, 1);
+    MXQ_LD(9);  MXQ_CV(w1, 5, 1);   MXQ_LD(13); MXQ_CV(w2, 9, 1);
+    MXQ_LD(2);  MXQ_CV(w3, 13, 1);  MXQ_LD(6);  MXQ_CV(w0, 2, 2);
+    MXQ_LD(10); MXQ_CV(w1, 6, 2);   MXQ_LD(14); MXQ_CV(w2, 10, 2);
+    MXQ_LD(3);  MXQ_CV(w3, 14, 2);  MXQ_LD(7);  MXQ_CV(w0, 3, 3);
+    MXQ_LD(11); MXQ_CV(w1, 7, 3);   MXQ_LD(15); MXQ_CV(w2, 11, 3);
+    MXQ_CV(w3, 15, 3);
+    }
+    MXQ_ST(w0, 0); MXQ_ST(w1, 1); MXQ_ST(w2, 2); MXQ_ST(w3, 3);
+    MX_STS(0, scale_dst, 0);
+}
+#endif
 
 static inline void mx_quantize(const uint32_t *x, mx_payload_t *dst, uint8_t *scales, int nblocks)
 {
